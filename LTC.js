@@ -259,7 +259,7 @@
             },
 
             field: {
-                name: 'Libre Torrent Connect',
+                name: 'LibreTorrent Connect',
 
                 description:
                     'Версия ' + VERSION +
