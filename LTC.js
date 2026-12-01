@@ -1,372 +1,198 @@
+
 (function () {
     'use strict';
 
-    var VERSION = '1.2.4';
     var FLAG = '__LTC_REGISTERED__';
+    var VERSION = '1.0.2';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
+    var COMPONENT = 'ltconnect';
+    var POLL_INTERVAL = 1200;
 
-    console.log('[LTC-DIAG] Script loaded. Version:', VERSION);
-    console.log('[LTC-DIAG] appready:', window.appready);
-    console.log('[LTC-DIAG] Lampa:', !!window.Lampa);
-
-    if (window[FLAG]) {
-        console.log('[LTC-DIAG] Already registered');
-        return;
-    }
+    if (window[FLAG]) return;
 
     var eventCursor = 0;
     var firstPoll = true;
     var pollTimer = null;
-    var bootTimer = null;
+    var pollInFlight = false;
+    var pluginStartedAt = Date.now();
 
-    function log(message, data) {
-        if (typeof data !== 'undefined') {
-            console.log('[LTC-DIAG]', message, data);
-        } else {
-            console.log('[LTC-DIAG]', message);
+    function notify(message, type) {
+        if (!window.Lampa || !Lampa.Noty || typeof Lampa.Noty.show !== 'function') return;
+        try {
+            Lampa.Noty.show(message, 5000, type || 'success');
+        } catch (error) {
+            // Notifications must never interrupt torrent menu or event processing.
         }
     }
 
     function getMagnet(element) {
         if (!element) return '';
-
-        if (element.MagnetUri) {
-            return String(element.MagnetUri);
-        }
-
-        if (/^magnet:/i.test(element.Link || '')) {
-            return String(element.Link);
-        }
-
+        if (element.MagnetUri) return String(element.MagnetUri);
+        if (/^magnet:/i.test(element.Link || '')) return String(element.Link);
         if (element.torrent_hash) {
-            return 'magnet:?xt=urn:btih:' +
-                String(element.torrent_hash);
+            return 'magnet:?xt=urn:btih:' + String(element.torrent_hash);
         }
-
         return '';
     }
 
     function getTitle(element) {
         if (!element) return '';
-
-        return String(
-            element.Title ||
-            element.title ||
-            element.name ||
-            element.path_human ||
-            ''
-        );
+        return String(element.Title || element.title || element.name || element.path_human || '').trim();
     }
 
-    function notify(message) {
-        if (window.Lampa && Lampa.Noty) {
-            Lampa.Noty.show(message);
-        } else {
-            log('Notification unavailable:', message);
-        }
-    }
-
-    function getEventName(item) {
-        return item && item.name != null
-            ? String(item.name).trim()
-            : '';
+    function cleanName(value) {
+        var name = String(value || '').trim();
+        name = name.replace(/^.*[\\/]/, '');
+        name = name.replace(/\.[^.]+$/, '');
+        return name.trim();
     }
 
     function handleEvent(item) {
         if (!item || !item.type) return;
 
-        var name = getEventName(item);
-
-        log('Backend event:', item);
+        var name = cleanName(item.name) || 'Фильм';
 
         switch (item.type) {
-            case 'added':
-                notify('LTC: торрент «' + name + '» добавлен в мою фильмотеку');
-                break;
-
-            case 'duplicate':
-                notify(
-                    name
-                        ? 'LTC: «' + name + '» уже есть в фильмотеке'
-                        : 'LTC: торрент уже есть в фильмотеке'
-                );
-                break;
-
-            case 'error':
-                notify(
-                    'LTC: не удалось добавить' +
-                    (name ? ' «' + name + '»' : '') +
-                    ' — ' +
-                    (item.reason || 'неизвестная ошибка')
-                );
-                break;
-
             case 'started':
-            case 'finished':
+                notify('Загрузка ' + name + ' началась!', 'success');
                 break;
-
-            default:
-                log('Unknown backend event:', item.type);
+            case 'added':
+                notify(name + ' добавлен в фильмотеку!', 'success');
+                break;
+            case 'error':
+                notify('Ошибка при загрузке!', 'error');
+                break;
+            case 'duplicate':
+            case 'finished':
                 break;
         }
     }
 
     function pollEvents() {
-        if (!window.fetch) return;
+        if (!window.fetch || pollInFlight) return;
+        pollInFlight = true;
 
         fetch(EVENT_URL + '?after=' + eventCursor, {
             method: 'GET',
             cache: 'no-store'
         })
             .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('HTTP ' + response.status);
-                }
-
+                if (!response.ok) throw new Error('HTTP ' + response.status);
                 return response.json();
             })
             .then(function (data) {
-                var events = data && Array.isArray(data.events)
-                    ? data.events
-                    : [];
+                var events = data && Array.isArray(data.events) ? data.events : [];
 
-                if (firstPoll && events.length === 0) {
-                    eventCursor = Number(data.latest || 0);
-                    firstPoll = false;
-                    return;
-                }
+                events.forEach(function (item) {
+                    var id = Number(item && item.id || 0);
+                    var eventTime = Number(item && item.time || 0);
+                    if (id > eventCursor && (!firstPoll || eventTime >= pluginStartedAt)) {
+                        handleEvent(item);
+                    }
+                    eventCursor = Math.max(eventCursor, id);
+                });
 
                 firstPoll = false;
 
-                events.forEach(function (item) {
-                    handleEvent(item);
-
-                    eventCursor = Math.max(
-                        eventCursor,
-                        Number(item.id || 0)
-                    );
-                });
-
-                eventCursor = Math.max(
-                    eventCursor,
-                    Number(data.latest || 0)
-                );
+                eventCursor = Math.max(eventCursor, Number(data.latest || 0));
             })
-            .catch(function (error) {
-                log('Event polling error:', error);
+            .catch(function () {})
+            .then(function () {
+                pollInFlight = false;
             });
     }
 
     function addMenuAction(event) {
-        if (!event) {
-            log('Menu event is empty');
-            return;
-        }
-
-        log('Menu event received:', {
-            type: event.type,
-            hasMenu: !!event.menu,
-            hasElement: !!event.element,
-            element: event.element
-        });
-
-        if (event.type !== 'onlong') return;
-
-        if (!event.menu || typeof event.menu.push !== 'function') {
-            log('Event menu is unavailable');
-            return;
-        }
-
-        if (!event.element) {
-            log('Event element is unavailable');
-            return;
-        }
-
-        if (event.__ltcAdded) {
-            log('LTC menu item already added');
-            return;
-        }
+        if (!event || event.type !== 'onlong' || !event.menu || !event.element) return;
+        if (typeof event.menu.push !== 'function' || event.__ltcAdded) return;
 
         var magnet = getMagnet(event.element);
+        if (!magnet) return;
 
-        if (!magnet) {
-            log('Magnet not found in event element:', event.element);
-            return;
-        }
-
+        event.__ltcAdded = true;
         var title = getTitle(event.element);
 
-        var menuItem = {
+        event.menu.push({
             title: 'Скачать в мою фильмотеку',
-
             onSelect: function () {
-                log('Menu item selected:', title);
-
                 try {
-                    if (
-                        !window.AndroidJS ||
-                        typeof window.AndroidJS.openTorrentLink !== 'function'
-                    ) {
-                        notify('LTC: AndroidJS недоступен');
-                        log('AndroidJS.openTorrentLink unavailable');
+                    if (!window.AndroidJS || typeof window.AndroidJS.openTorrentLink !== 'function') {
+                        notify('Ошибка при загрузке!', 'error');
                         return;
                     }
 
-                    var result = window.AndroidJS.openTorrentLink(
-                        magnet,
-                        JSON.stringify({
-                            title: title,
-                            poster: 'LTC_AUTO_ADD'
-                        })
-                    );
-
-                    log('AndroidJS result:', result);
+                    var result = window.AndroidJS.openTorrentLink(magnet, JSON.stringify({
+                        title: title,
+                        poster: 'LTC_AUTO_ADD'
+                    }));
 
                     if (result === false) {
-                        notify('LTC: не удалось передать magnet');
+                        notify('Ошибка при загрузке!', 'error');
+                    } else {
+                        notify('Magnet ссылка отправлена...', 'success');
                     }
                 } catch (error) {
-                    console.error('[LTC-DIAG] Magnet transfer error:', error);
-                    notify('LTC: не удалось передать magnet');
+                    notify('Ошибка при загрузке!', 'error');
                 }
             }
-        };
-
-        menuItem.ltcAction = true;
-
-        event.menu.push(menuItem);
-        event.__ltcAdded = true;
-
-        log('Menu item successfully added:', title);
+        });
     }
 
     function registerSettings() {
-        log('Registering settings');
+        if (!window.Lampa || !Lampa.SettingsApi) return;
 
         Lampa.SettingsApi.addComponent({
-            component: 'ltc_diagnostic',
-            name: 'LibreTorrent Connect',
-            icon: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            component: COMPONENT,
+            name: 'LTConnect',
+            icon: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h3v3H8zm5 0h3v3h-3zM8 13h3v3H8zm7 0h1v1h-1zm-2 2h2v2h-2z" fill="currentColor"/></svg>'
         });
 
         Lampa.SettingsApi.addParam({
-            component: 'ltc_diagnostic',
-
+            component: COMPONENT,
             param: {
-                name: 'ltc_status',
+                name: 'ltconnect_info',
                 type: 'static',
                 default: true
             },
-
             field: {
-                name: 'LibreTorrent Connect ver ' + VERSION,
-
-                description:
+                name: 'LTConnect ' + VERSION,
+                description: 
                     'Добавление и загрузка торрентов через LTConnect.' +
                     '<br><br>' +
                     '<b>Инструкция:</b><br>' +
                     '1. Установите LTConnect;<br>' +
                     '2. Откройте карточку → Смотреть → Торрент;<br>' +
                     '3. Выполните длительное нажатие на нужный торрент;<br>' +
-                    '4. Выберите «Скачать в мою фильмотеку»;<br>' +
-                    '5. Файл будет доступен в папке, выбранной в LTConnect.'
+                    '4. Выберите пункт «Скачать в мою фильмотеку»;<br>' +
+                    '5. Файл будет загруужен и доступен в папке, выбранной в LTConnect.'
             }
         });
-
-        log('Settings registered');
     }
 
     function start() {
         if (window[FLAG]) return;
-
-        log('start() called');
-
-        if (
-            !window.Lampa ||
-            !Lampa.Listener ||
-            !Lampa.SettingsApi
-        ) {
-            log('Lampa API is not ready');
-            return;
-        }
+        if (!window.Lampa || !Lampa.Listener || !Lampa.SettingsApi) return;
 
         try {
             registerSettings();
-
             Lampa.Listener.follow('torrent', addMenuAction);
-            log('Listener registered: torrent');
-
             Lampa.Listener.follow('torrent_file', addMenuAction);
-            log('Listener registered: torrent_file');
 
             pollEvents();
-
-            if (!pollTimer) {
-                pollTimer = setInterval(pollEvents, 1200);
-            }
+            if (!pollTimer) pollTimer = setInterval(pollEvents, POLL_INTERVAL);
 
             window[FLAG] = true;
             window.__LTC_VERSION__ = VERSION;
-
-            log('Registration completed successfully');
-
-            if (bootTimer) {
-                clearInterval(bootTimer);
-                bootTimer = null;
-            }
-
         } catch (error) {
-            console.error('[LTC-DIAG] Registration error:', error);
-        }
-    }
-
-    function boot() {
-        if (window[FLAG]) return;
-
-        if (
-            window.Lampa &&
-            Lampa.Listener &&
-            Lampa.SettingsApi &&
-            window.appready
-        ) {
-            log('Lampa ready detected');
-            start();
+            console.error('[LTConnect] Plugin registration failed', error);
         }
     }
 
     if (window.appready) {
-        log('Lampa already ready');
         start();
-    } else if (window.Lampa && Lampa.Listener) {
-        log('Waiting for Lampa ready event');
-
+    } else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow) {
         Lampa.Listener.follow('app', function (event) {
-            log('App event:', event);
-
-            if (event.type === 'ready') {
-                start();
-            }
+            if (event && event.type === 'ready') start();
         });
     }
-
-    if (!window[FLAG] && !bootTimer) {
-        bootTimer = setInterval(boot, 500);
-    }
-
-    window.addEventListener('error', function (event) {
-        console.error(
-            '[LTC-DIAG] JavaScript error:',
-            event.message,
-            event.filename,
-            event.lineno
-        );
-    });
-
-    window.addEventListener('unhandledrejection', function (event) {
-        console.error(
-            '[LTC-DIAG] Unhandled promise rejection:',
-            event.reason
-        );
-    });
-
 })();
