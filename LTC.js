@@ -2,7 +2,7 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.2';
+    var VERSION = '1.0.3';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
@@ -17,27 +17,27 @@
 
     function notify(message, type) {
         var color = type === 'error' ? '#b71c1c' : '#2e7d32';
-        var toast = document.createElement('div');
-        toast.textContent = message;
-        toast.setAttribute('role', 'status');
-        toast.style.cssText = 'padding:0.8em 1.2em;margin-top:0.5em;border-radius:0.4em;box-shadow:0 3px 12px #0006;font-size:1em;';
-        toast.style.setProperty('background-color', color, 'important');
-        toast.style.setProperty('color', '#fff', 'important');
-
-        var host = document.getElementById('ltc-notifications');
-
-        if (!host) {
-            host = document.createElement('div');
-            host.id = 'ltc-notifications';
-            host.style.cssText = 'position:fixed;right:2em;bottom:2em;max-width:85vw;z-index:2147483647;pointer-events:none;';
-            document.body.appendChild(host);
+        var before = Array.prototype.slice.call(document.querySelectorAll('.noty, .noty__item'));
+        var observer;
+        function paint() {
+            var nodes = document.querySelectorAll('.noty, .noty__item');
+            for (var i = nodes.length - 1; i >= 0; i--) {
+                var node = nodes[i];
+                if (before.indexOf(node) < 0 && node.textContent.trim() === message) {
+                    node.style.setProperty('background-color', color, 'important');
+                    node.style.setProperty('color', '#fff', 'important');
+                    if (observer) observer.disconnect();
+                    return;
+                }
+            }
         }
-
-        host.appendChild(toast);
-
-        setTimeout(function () {
-            if (toast.parentNode) toast.parentNode.removeChild(toast);
-        }, 5000);
+        if (window.MutationObserver) {
+            observer = new MutationObserver(paint);
+            observer.observe(document.body, {childList: true, subtree: true});
+        }
+        Lampa.Noty.show(message);
+        paint();
+        setTimeout(function () { if (observer) observer.disconnect(); }, 2000);
     }
 
     function getMagnet(element) {
@@ -72,17 +72,16 @@
             case 'started':
                 notify('Загрузка ' + name + ' началась!', 'success');
                 break;
-
             case 'added':
                 notify(name + ' добавлен в фильмотеку!', 'success');
                 break;
-
             case 'error':
                 notify('Ошибка при загрузке!', 'error');
                 break;
-
             case 'duplicate':
             case 'finished':
+                // No user notification: duplicates and download completion alone
+                // do not mean that the file has been moved into Movies.
                 break;
         }
     }
@@ -100,25 +99,20 @@
                 return response.json();
             })
             .then(function (data) {
-                if (Number(data.latest || 0) < eventCursor) {
-                    eventCursor = 0;
-                    return;
-                }
-
+                if (Number(data.latest || 0) < eventCursor) { eventCursor = 0; return; }
                 var events = data && Array.isArray(data.events) ? data.events : [];
 
                 events.forEach(function (item) {
                     var id = Number(item && item.id || 0);
                     var eventTime = Number(item && item.time || 0);
-
                     if (id > eventCursor && eventTime >= pluginStartedAt) {
                         handleEvent(item);
                     }
-
                     eventCursor = Math.max(eventCursor, id);
                 });
 
                 firstPoll = false;
+
                 eventCursor = Math.max(eventCursor, Number(data.latest || 0));
             })
             .catch(function () {})
@@ -139,7 +133,6 @@
 
         event.menu.push({
             title: 'Скачать в мою фильмотеку',
-
             onSelect: function () {
                 try {
                     if (!window.AndroidJS || typeof window.AndroidJS.openTorrentLink !== 'function') {
@@ -182,7 +175,15 @@
             },
             field: {
                 name: 'LTConnect ' + VERSION,
-                description: 'Добавление торрентов в фильмотеку и уведомления о загрузке.'
+                description:
+                    'Добавление и загрузка торрентов через LTConnect.' +
+                    '<br><br>' +
+                    '<b>Инструкция:</b><br>' +
+                    '1. Установите LTConnect;<br>' +
+                    '2. Откройте карточку → Смотреть → Торрент;<br>' +
+                    '3. Выполните длительное нажатие на нужный торрент;<br>' +
+                    '4. Выберите пункт «Скачать в мою фильмотеку»;<br>' +
+                    '5. Файл будет загружен и доступен в папке, выбранной в LTConnect.'
             }
         });
     }
@@ -193,19 +194,14 @@
 
         try {
             registerSettings();
-
             Lampa.Listener.follow('torrent', addMenuAction);
             Lampa.Listener.follow('torrent_file', addMenuAction);
 
             pollEvents();
-
-            if (!pollTimer) {
-                pollTimer = setInterval(pollEvents, POLL_INTERVAL);
-            }
+            if (!pollTimer) pollTimer = setInterval(pollEvents, POLL_INTERVAL);
 
             window[FLAG] = true;
             window.__LTC_VERSION__ = VERSION;
-
         } catch (error) {
             console.error('[LTConnect] Plugin registration failed', error);
         }
