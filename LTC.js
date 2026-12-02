@@ -18,7 +18,13 @@
     function notify(message, type) {
         if (!window.Lampa || !Lampa.Noty || typeof Lampa.Noty.show !== 'function') return;
         try {
-            Lampa.Noty.show(message, 5000, type || 'success');
+            Lampa.Noty.show(message);
+            var nodes = document.querySelectorAll('.noty');
+            var node = nodes[nodes.length - 1];
+            if (node) {
+                node.style.setProperty('background-color', type === 'error' ? '#b71c1c' : '#2e7d32', 'important');
+                node.style.setProperty('color', '#ffffff', 'important');
+            }
         } catch (error) {
             // Notifications must never interrupt torrent menu or event processing.
         }
@@ -42,7 +48,8 @@
     function cleanName(value) {
         var name = String(value || '').trim();
         name = name.replace(/^.*[\\/]/, '');
-        name = name.replace(/\.[^.]+$/, '');
+        name = name.replace(/\.(mkv|mp4|avi|mov|webm|torrent|m4v|ts)$/i, '');
+        name = name.replace(/[ ._-]+(?:2160p|1080p|720p|480p|UHD|BluRay|WEB[ ._-]?(?:DL|Rip)|HDR|HEVC|x26[45])(?:[ ._-].*)?$/i, '');
         return name.trim();
     }
 
@@ -63,6 +70,8 @@
                 break;
             case 'duplicate':
             case 'finished':
+                // No user notification: duplicates and download completion alone
+                // do not mean that the file has been moved into Movies.
                 break;
         }
     }
@@ -80,12 +89,13 @@
                 return response.json();
             })
             .then(function (data) {
+                if (Number(data.latest || 0) < eventCursor) { eventCursor = 0; return; }
                 var events = data && Array.isArray(data.events) ? data.events : [];
 
                 events.forEach(function (item) {
                     var id = Number(item && item.id || 0);
                     var eventTime = Number(item && item.time || 0);
-                    if (id > eventCursor && (!firstPoll || eventTime >= pluginStartedAt)) {
+                    if (id > eventCursor && eventTime >= pluginStartedAt) {
                         handleEvent(item);
                     }
                     eventCursor = Math.max(eventCursor, id);
@@ -109,7 +119,7 @@
         if (!magnet) return;
 
         event.__ltcAdded = true;
-        var title = getTitle(event.element);
+        var title = cleanName(getTitle(event.element));
 
         event.menu.push({
             title: 'Скачать в мою фильмотеку',
