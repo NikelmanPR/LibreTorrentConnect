@@ -1,8 +1,8 @@
 (function () {
     'use strict';
 
-    var VERSION = '1.2';
-    var FLAG = '__LTC_DIAG_REGISTERED__';
+    var VERSION = '1.3';
+    var FLAG = '__LTC_DIAG_13__';
     var report = {};
 
     function serialize(value) {
@@ -33,20 +33,8 @@
         }
     }
 
-    function log(tag, value) {
-        var text = serialize(value) || 'undefined';
-
-        for (var i = 0; i < text.length; i += 1800) {
-            console.log(
-                'LTC_DIAG_' + tag + ' ' +
-                text.substring(i, i + 1800)
-            );
-        }
-    }
-
     function showReport() {
         var old = document.getElementById('ltc-diag-panel');
-
         if (old) old.remove();
 
         var panel = document.createElement('div');
@@ -58,6 +46,9 @@
             'background:#202020;color:white;padding:15px;' +
             'border:2px solid #888;border-radius:12px;' +
             'display:flex;flex-direction:column;gap:12px;';
+
+        var heading = document.createElement('div');
+        heading.textContent = 'LTC-Diag ' + VERSION;
 
         var area = document.createElement('textarea');
 
@@ -80,9 +71,13 @@
             area.select();
             area.setSelectionRange(0, area.value.length);
 
-            if (document.execCommand('copy')) {
-                copy.textContent = 'Скопировано!';
-            } else {
+            try {
+                if (document.execCommand('copy')) {
+                    copy.textContent = 'Скопировано!';
+                } else {
+                    copy.textContent = 'Скопируйте выделенный текст';
+                }
+            } catch (error) {
                 copy.textContent = 'Скопируйте выделенный текст';
             }
         };
@@ -99,6 +94,7 @@
             panel.remove();
         };
 
+        panel.appendChild(heading);
         panel.appendChild(area);
         panel.appendChild(copy);
         panel.appendChild(close);
@@ -106,15 +102,24 @@
         document.body.appendChild(panel);
     }
 
-    function inspect(event) {
-        if (!event || event.type !== 'onlong') return;
-        if (!event.element || !event.menu) return;
+    function inspect(channel, event) {
+        if (!event) return;
+
+        console.log(
+            'LTC_DIAG_EVENT_TYPE: ' +
+            channel + ' / ' + event.type
+        );
+
+        if (event.type !== 'onlong') return;
 
         report = {
             version: VERSION,
-            element: event.element,
-            eventMovie: event.movie,
+            channel: channel,
+            eventType: event.type,
             eventKeys: Object.keys(event),
+            element: event.element,
+            movie: event.movie,
+            event: event,
             activity: {},
             html: []
         };
@@ -163,18 +168,18 @@
             report.htmlError = String(error);
         }
 
-        log('REPORT', report);
+        try {
+            var text = serialize(report);
 
-        if (!event.__ltcDiagAdded) {
-            event.__ltcDiagAdded = true;
+            for (var k = 0; k < text.length; k += 1800) {
+                console.log(
+                    'LTC_DIAG_REPORT: ' +
+                    text.substring(k, k + 1800)
+                );
+            }
+        } catch (error) {}
 
-            event.menu.push({
-                title: 'LTC: Диагностика раздачи',
-                onSelect: function () {
-                    setTimeout(showReport, 300);
-                }
-            });
-        }
+        setTimeout(showReport, 500);
     }
 
     var timer = setInterval(function () {
@@ -185,13 +190,17 @@
 
         if (!window.Lampa ||
             !Lampa.Listener ||
-            !Lampa.Noty ||
-            !window.appready) return;
+            !Lampa.Noty) return;
 
         clearInterval(timer);
 
-        Lampa.Listener.follow('torrent', inspect);
-        Lampa.Listener.follow('torrent_file', inspect);
+        Lampa.Listener.follow('torrent', function (event) {
+            inspect('torrent', event);
+        });
+
+        Lampa.Listener.follow('torrent_file', function (event) {
+            inspect('torrent_file', event);
+        });
 
         window[FLAG] = true;
 
