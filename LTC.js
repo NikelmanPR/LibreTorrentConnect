@@ -2,7 +2,7 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.5';
+    var VERSION = '1.0.6';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
@@ -19,7 +19,7 @@
 
         var colors = {
             success: '#2e7d32',
-            duplicate: '#e91e63',
+            duplicate: '#ff1493',
             error: '#b71c1c'
         };
 
@@ -27,52 +27,75 @@
         var observer;
         var timer;
 
+        function paintNode(node) {
+            node.style.setProperty(
+                'background',
+                color,
+                'important'
+            );
+
+            node.style.setProperty(
+                'background-color',
+                color,
+                'important'
+            );
+
+            node.style.setProperty(
+                'background-image',
+                'none',
+                'important'
+            );
+
+            node.style.setProperty(
+                'color',
+                '#ffffff',
+                'important'
+            );
+        }
+
         function paint() {
             var nodes = document.querySelectorAll(
                 '.noty, .noty__item, .noty__text'
             );
 
+            var found = false;
+
             for (var i = nodes.length - 1; i >= 0; i--) {
                 var node = nodes[i];
-                var content = node.textContent.trim();
 
-                if (content !== message) continue;
+                if (node.textContent.trim() !== message) {
+                    continue;
+                }
 
-                var target = node.closest(
-                    '.noty__item, .noty'
-                ) || node;
+                paintNode(node);
 
-                target.style.setProperty(
-                    'background',
-                    color,
-                    'important'
-                );
+                var parent = node.parentElement;
 
-                target.style.setProperty(
-                    'background-color',
-                    color,
-                    'important'
-                );
+                while (parent) {
+                    if (
+                        parent.matches(
+                            '.noty, .noty__item, .noty__text'
+                        ) &&
+                        parent.textContent.trim() === message
+                    ) {
+                        paintNode(parent);
+                    } else {
+                        break;
+                    }
 
-                target.style.setProperty(
-                    'color',
-                    '#ffffff',
-                    'important'
-                );
+                    parent = parent.parentElement;
+                }
 
-                node.style.setProperty(
-                    'color',
-                    '#ffffff',
-                    'important'
-                );
+                var children = node.querySelectorAll('*');
 
-                if (observer) observer.disconnect();
-                if (timer) clearInterval(timer);
+                for (var j = 0; j < children.length; j++) {
+                    paintNode(children[j]);
+                }
 
-                return true;
+                found = true;
             }
 
-            return false;
+            return found;
         }
 
         try {
@@ -88,18 +111,20 @@
 
             Lampa.Noty.show(message);
 
-            if (!paint()) {
-                timer = setInterval(paint, 50);
-            }
+            paint();
+
+            timer = setInterval(paint, 100);
 
             setTimeout(function () {
                 if (observer) observer.disconnect();
                 if (timer) clearInterval(timer);
-            }, 2000);
+            }, 3000);
 
         } catch (error) {
             if (observer) observer.disconnect();
             if (timer) clearInterval(timer);
+
+            console.error('[LTC] Notification error:', error);
         }
     }
 
@@ -152,107 +177,17 @@
         return name.trim();
     }
 
-    function displayName(value) {
-        var original = String(value || '').trim();
-        var name = original;
-
-        name = name.replace(/^.*\\/, '');
-
-        name = name.replace(
-            /\.(mkv|mp4|avi|mov|webm|torrent|m4v|ts)$/i,
-            ''
-        );
-
-        name = name.replace(/[._]+/g, ' ');
-
-        var episode = name.match(
-            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
-        );
-
-        name = name.replace(
-            /[ ._-]+(?:2160p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB[ ._-]?(?:DL|Rip)|HDR|HEVC|x26[45])(?:[ ._-].*)?$/i,
-            ''
-        );
-
-        name = name.replace(
-            /\s*[\[(]?(?:19|20)\d{2}[\])]?(?=\s|$)/g,
-            ' '
-        );
-
-        name = name.replace(
-            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/gi,
-            ' '
-        );
-
-        name = name.replace(
-            /(?:^|[\s\[(])(?:RUS|ENG|UKR|DUB|MVO|DVO|AVO|P|Р|Л|Д)(?=$|[\s\])])/gi,
-            ' '
-        );
-
-        name = name.replace(
-            /\([^()]*\)|\[[^\[\]]*\]/g,
-            function (part) {
-                return /[А-Яа-яЁё]{2,}/.test(part)
-                    ? part
-                    : ' ';
-            }
-        );
-
-        name = name.replace(/\s+/g, ' ').trim();
-
-        var russianParts = name.match(
-            /[А-Яа-яЁё][А-Яа-яЁё0-9\s:!?.,«»"'–—-]*/g
-        ) || [];
-
-        russianParts = russianParts.map(function (part) {
-            return part.replace(
-                /^[\s«»"'.,:;|/–—-]+|[\s«»"'.,:;|/–—-]+$/g,
-                ''
-            ).trim();
-        });
-
-        russianParts = russianParts.filter(function (part) {
-            var letters = part.match(/[А-Яа-яЁё]/g) || [];
-            return letters.length >= 2;
-        });
-
-        russianParts.sort(function (a, b) {
-            var aLetters = (a.match(/[А-Яа-яЁё]/g) || []).length;
-            var bLetters = (b.match(/[А-Яа-яЁё]/g) || []).length;
-
-            return bLetters - aLetters;
-        });
-
-        if (russianParts.length > 0) {
-            name = russianParts[0];
-        }
-
-        name = name.replace(
-            /^[\s«»"'.,:;|/–—-]+|[\s«»"'.,:;|/–—-]+$/g,
-            ''
-        );
-
-        name = name.replace(/\s+/g, ' ').trim();
-
-        if (!name) {
-            name = cleanName(original) || 'Фильм';
-        }
-
-        if (episode) {
-            name += ' ' + episode[0].toUpperCase();
-        }
-
-        return name;
-    }
-
-    function quotedName(value) {
-        return '«' + displayName(value) + '»';
-    }
-
     function handleEvent(item) {
         if (!item || !item.type) return;
 
-        var name = quotedName(item.name);
+        console.log(
+            '[LTC ' + VERSION + '] EVENT:',
+            JSON.stringify(item)
+        );
+
+        var rawName = String(item.name || '').trim();
+
+        var name = '«' + (rawName || 'Фильм') + '»';
 
         switch (item.type) {
             case 'started':
@@ -358,13 +293,24 @@
 
         event.__ltcAdded = true;
 
-        var title = cleanName(getTitle(event.element));
+        var originalTitle = getTitle(event.element);
+        var title = cleanName(originalTitle);
 
         event.menu.push({
             title: 'Скачать в мою фильмотеку',
 
             onSelect: function () {
                 try {
+                    console.log(
+                        '[LTC ' + VERSION + '] ORIGINAL TITLE:',
+                        originalTitle
+                    );
+
+                    console.log(
+                        '[LTC ' + VERSION + '] SENT TITLE:',
+                        title
+                    );
+
                     if (
                         !window.AndroidJS ||
                         typeof window.AndroidJS.openTorrentLink !== 'function'
@@ -470,6 +416,8 @@
 
             window[FLAG] = true;
             window.__LTC_VERSION__ = VERSION;
+
+            console.log('[LTC] Version ' + VERSION + ' loaded');
 
         } catch (error) {
             console.error(
