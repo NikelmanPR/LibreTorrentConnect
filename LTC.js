@@ -2,7 +2,7 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.4';
+    var VERSION = '1.0.5';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
@@ -10,69 +10,97 @@
     if (window[FLAG]) return;
 
     var eventCursor = 0;
-    var firstPoll = true;
     var pollTimer = null;
     var pollInFlight = false;
     var pluginStartedAt = Date.now();
 
     function notify(message, type) {
-        var color = '#2e7d32';
+        if (!window.Lampa || !Lampa.Noty) return;
 
-        if (type === 'error') {
-            color = '#b71c1c';
-        } else if (type === 'duplicate') {
-            color = '#d81b60';
-        }
+        var colors = {
+            success: '#2e7d32',
+            duplicate: '#e91e63',
+            error: '#b71c1c'
+        };
 
-        var before = Array.prototype.slice.call(
-            document.querySelectorAll('.noty, .noty__item')
-        );
-
+        var color = colors[type] || colors.success;
         var observer;
+        var timer;
 
         function paint() {
-            var nodes = document.querySelectorAll('.noty, .noty__item');
+            var nodes = document.querySelectorAll(
+                '.noty, .noty__item, .noty__text'
+            );
 
             for (var i = nodes.length - 1; i >= 0; i--) {
                 var node = nodes[i];
+                var content = node.textContent.trim();
 
-                if (
-                    before.indexOf(node) < 0 &&
-                    node.textContent.trim() === message
-                ) {
-                    node.style.setProperty(
-                        'background-color',
-                        color,
-                        'important'
-                    );
+                if (content !== message) continue;
 
-                    node.style.setProperty(
-                        'color',
-                        '#fff',
-                        'important'
-                    );
+                var target = node.closest(
+                    '.noty__item, .noty'
+                ) || node;
 
-                    if (observer) observer.disconnect();
-                    return;
-                }
+                target.style.setProperty(
+                    'background',
+                    color,
+                    'important'
+                );
+
+                target.style.setProperty(
+                    'background-color',
+                    color,
+                    'important'
+                );
+
+                target.style.setProperty(
+                    'color',
+                    '#ffffff',
+                    'important'
+                );
+
+                node.style.setProperty(
+                    'color',
+                    '#ffffff',
+                    'important'
+                );
+
+                if (observer) observer.disconnect();
+                if (timer) clearInterval(timer);
+
+                return true;
             }
+
+            return false;
         }
 
-        if (window.MutationObserver) {
-            observer = new MutationObserver(paint);
+        try {
+            if (window.MutationObserver && document.body) {
+                observer = new MutationObserver(paint);
 
-            observer.observe(document.body, {
-                childList: true,
-                subtree: true
-            });
-        }
+                observer.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    characterData: true
+                });
+            }
 
-        Lampa.Noty.show(message);
-        paint();
+            Lampa.Noty.show(message);
 
-        setTimeout(function () {
+            if (!paint()) {
+                timer = setInterval(paint, 50);
+            }
+
+            setTimeout(function () {
+                if (observer) observer.disconnect();
+                if (timer) clearInterval(timer);
+            }, 2000);
+
+        } catch (error) {
             if (observer) observer.disconnect();
-        }, 2000);
+            if (timer) clearInterval(timer);
+        }
     }
 
     function getMagnet(element) {
@@ -125,7 +153,8 @@
     }
 
     function displayName(value) {
-        var name = String(value || '').trim();
+        var original = String(value || '').trim();
+        var name = original;
 
         name = name.replace(/^.*\\/, '');
 
@@ -134,8 +163,10 @@
             ''
         );
 
+        name = name.replace(/[._]+/g, ' ');
+
         var episode = name.match(
-            /\bS\d{1,2}(?:E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
+            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
         );
 
         name = name.replace(
@@ -143,49 +174,57 @@
             ''
         );
 
-        name = name.replace(/[._]+/g, ' ');
-
         name = name.replace(
             /\s*[\[(]?(?:19|20)\d{2}[\])]?(?=\s|$)/g,
             ' '
         );
 
         name = name.replace(
-            /\bS\d{1,2}(?:E\d{1,3}(?:[-E]+\d{1,3})?)?\b/gi,
+            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/gi,
             ' '
+        );
+
+        name = name.replace(
+            /(?:^|[\s\[(])(?:RUS|ENG|UKR|DUB|MVO|DVO|AVO|P|Р|Л|Д)(?=$|[\s\])])/gi,
+            ' '
+        );
+
+        name = name.replace(
+            /\([^()]*\)|\[[^\[\]]*\]/g,
+            function (part) {
+                return /[А-Яа-яЁё]{2,}/.test(part)
+                    ? part
+                    : ' ';
+            }
         );
 
         name = name.replace(/\s+/g, ' ').trim();
 
-        if (/[А-Яа-яЁё]/.test(name)) {
-            var parts = name.split(
-                /\s*\/\s*|\s*\|\s*|\s+[-–—]\s+/
-            );
+        var russianParts = name.match(
+            /[А-Яа-яЁё][А-Яа-яЁё0-9\s:!?.,«»"'–—-]*/g
+        ) || [];
 
-            var russianParts = parts.filter(function (part) {
-                return /[А-Яа-яЁё]/.test(part);
-            });
+        russianParts = russianParts.map(function (part) {
+            return part.replace(
+                /^[\s«»"'.,:;|/–—-]+|[\s«»"'.,:;|/–—-]+$/g,
+                ''
+            ).trim();
+        });
 
-            if (russianParts.length) {
-                name = russianParts.join(' — ');
-            }
+        russianParts = russianParts.filter(function (part) {
+            var letters = part.match(/[А-Яа-яЁё]/g) || [];
+            return letters.length >= 2;
+        });
 
-            name = name.replace(
-                /\([^()]*[A-Za-z][^()]*\)/g,
-                function (part) {
-                    return /[А-Яа-яЁё]/.test(part)
-                        ? part
-                        : '';
-                }
-            );
+        russianParts.sort(function (a, b) {
+            var aLetters = (a.match(/[А-Яа-яЁё]/g) || []).length;
+            var bLetters = (b.match(/[А-Яа-яЁё]/g) || []).length;
 
-            var russianName = name.match(
-                /[А-Яа-яЁё][А-Яа-яЁё0-9\s:!?.,«»"'–—-]*/
-            );
+            return bLetters - aLetters;
+        });
 
-            if (russianName) {
-                name = russianName[0];
-            }
+        if (russianParts.length > 0) {
+            name = russianParts[0];
         }
 
         name = name.replace(
@@ -196,7 +235,7 @@
         name = name.replace(/\s+/g, ' ').trim();
 
         if (!name) {
-            name = cleanName(value) || 'Фильм';
+            name = cleanName(original) || 'Фильм';
         }
 
         if (episode) {
@@ -288,8 +327,6 @@
 
                     eventCursor = Math.max(eventCursor, id);
                 });
-
-                firstPoll = false;
 
                 eventCursor = Math.max(
                     eventCursor,
