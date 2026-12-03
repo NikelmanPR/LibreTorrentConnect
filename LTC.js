@@ -2,7 +2,7 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.7';
+    var VERSION = '1.0.8';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
@@ -167,6 +167,140 @@
         ).trim();
     }
 
+    function formatBytes(value) {
+        var bytes = Number(value);
+
+        if (!isFinite(bytes) || bytes <= 0) {
+            return '';
+        }
+
+        var units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+        var index = 0;
+
+        while (
+            bytes >= 1024 &&
+            index < units.length - 1
+        ) {
+            bytes /= 1024;
+            index++;
+        }
+
+        return bytes.toFixed(2) + units[index];
+    }
+
+    function formatSize(value, numericBytes) {
+        if (
+            value === undefined ||
+            value === null ||
+            value === ''
+        ) return '';
+
+        var text = String(value).trim();
+
+        var match = text.match(
+            /^(\d+(?:[.,]\d+)?)\s*(B|KB|MB|GB|TB|PB|KiB|MiB|GiB|TiB|КБ|МБ|ГБ|ТБ|Б)$/i
+        );
+
+        if (match) {
+            var amount = Number(
+                match[1].replace(',', '.')
+            );
+
+            if (!isFinite(amount) || amount <= 0) {
+                return '';
+            }
+
+            var unit = match[2].toUpperCase();
+
+            var units = {
+                'Б': 'B',
+                'КБ': 'KB',
+                'МБ': 'MB',
+                'ГБ': 'GB',
+                'ТБ': 'TB',
+                'KIB': 'KB',
+                'MIB': 'MB',
+                'GIB': 'GB',
+                'TIB': 'TB'
+            };
+
+            unit = units[unit] || unit;
+
+            return amount.toFixed(2) + unit;
+        }
+
+        if (
+            numericBytes &&
+            /^\d+$/.test(text)
+        ) {
+            return formatBytes(text);
+        }
+
+        return '';
+    }
+
+    function getSize(element) {
+        if (!element) return '';
+
+        var formattedFields = [
+            element.SizeName,
+            element.size_name,
+            element.SizeHuman,
+            element.size_human,
+            element.sizeHuman,
+            element.sizeText,
+            element.SizeText,
+            element.SizeFormatted,
+            element.size_formatted,
+            element.formatted_size,
+            element.size,
+            element.Size
+        ];
+
+        for (var i = 0; i < formattedFields.length; i++) {
+            var formatted = formatSize(
+                formattedFields[i],
+                false
+            );
+
+            if (formatted) return formatted;
+        }
+
+        var byteFields = [
+            element.SizeBytes,
+            element.size_bytes,
+            element.sizeBytes,
+            element.TotalSize,
+            element.total_size,
+            element.totalSize,
+            element.Length,
+            element.length,
+            element.Size,
+            element.size
+        ];
+
+        for (var j = 0; j < byteFields.length; j++) {
+            var size = formatSize(
+                byteFields[j],
+                true
+            );
+
+            if (size) return size;
+        }
+
+        return '';
+    }
+
+    function getTorrentHash(magnet) {
+        var match = String(magnet || '').match(
+            /urn:btih:([a-z0-9]+)/i
+        );
+
+        return match
+            ? match[1].toLowerCase()
+            : '';
+    }
+
     function cleanName(value) {
         var name = String(value || '').trim();
 
@@ -222,7 +356,10 @@
             : '';
 
         if (yearMatch) {
-            name = name.substring(0, yearMatch.index);
+            name = name.substring(
+                0,
+                yearMatch.index
+            );
         }
 
         name = name.replace(
@@ -245,7 +382,10 @@
         );
 
         var russianParts = parts.filter(function (part) {
-            var letters = part.match(/[А-Яа-яЁё]/g) || [];
+            var letters = part.match(
+                /[А-Яа-яЁё]/g
+            ) || [];
+
             return letters.length >= 2;
         });
 
@@ -269,11 +409,12 @@
             ''
         );
 
-        name = name.replace(/\s+/g, ' ').trim();
+        name = name.replace(
+            /\s+/g,
+            ' '
+        ).trim();
 
-        if (!name) {
-            return original;
-        }
+        if (!name) return original;
 
         if (year) {
             name += ' (' + year + ')';
@@ -293,7 +434,7 @@
             .replace(/[^a-zа-я0-9]+/g, '');
     }
 
-    function getTitleKeys(value) {
+    function getExactKeys(value) {
         var raw = String(value || '').trim();
 
         if (!raw) return [];
@@ -313,9 +454,18 @@
 
         add(raw);
         add(cleanName(raw));
-        add(parseMovieTitle(raw));
 
         return keys;
+    }
+
+    function getMovieKey(value) {
+        var key = normalizeTitle(
+            parseMovieTitle(value)
+        );
+
+        return key.length >= 3
+            ? 'movie:' + key
+            : '';
     }
 
     function saveTitleCache() {
@@ -330,7 +480,7 @@
                 );
             });
 
-            for (var i = 500; i < keys.length; i++) {
+            for (var i = 1000; i < keys.length; i++) {
                 delete titleCache[keys[i]];
             }
 
@@ -341,76 +491,202 @@
         } catch (error) {}
     }
 
-    function rememberTitle(originalTitle, sentTitle) {
-        var display = parseMovieTitle(originalTitle);
+    function rememberTitle(
+        originalTitle,
+        sentTitle,
+        size,
+        magnet
+    ) {
+        var display = parseMovieTitle(
+            originalTitle
+        );
 
         if (!display) return;
 
+        var hash = getTorrentHash(magnet);
+
         var record = {
             title: display,
+            size: size || '',
+            hash: hash,
             time: Date.now()
         };
 
-        var keys = getTitleKeys(originalTitle)
-            .concat(getTitleKeys(sentTitle));
+        if (hash) {
+            titleCache['hash:' + hash] = record;
+        }
+
+        var keys = getExactKeys(originalTitle)
+            .concat(getExactKeys(sentTitle));
 
         keys.forEach(function (key) {
+            var previous = titleCache[key];
+
+            if (
+                previous &&
+                previous.ambiguous
+            ) {
+                titleCache[key] = {
+                    title: display,
+                    size: '',
+                    ambiguous: true,
+                    time: Date.now()
+                };
+
+                return;
+            }
+
+            if (
+                previous &&
+                previous.hash &&
+                hash &&
+                previous.hash !== hash
+            ) {
+                titleCache[key] = {
+                    title: display,
+                    size: '',
+                    ambiguous: true,
+                    time: Date.now()
+                };
+
+                return;
+            }
+
             titleCache[key] = record;
+        });
+
+        var movieKeys = [
+            getMovieKey(originalTitle),
+            getMovieKey(sentTitle)
+        ];
+
+        movieKeys.forEach(function (key) {
+            if (!key) return;
+
+            titleCache[key] = {
+                title: display,
+                size: '',
+                time: Date.now()
+            };
         });
 
         saveTitleCache();
     }
 
-    function resolveTitle(value) {
-        var raw = String(value || '').trim();
+    function resolveMovie(item) {
+        var raw = String(
+            item.name || ''
+        ).trim();
 
         var fallback = parseMovieTitle(raw);
 
-        var keys = getTitleKeys(raw);
+        var hash = String(
+            item.hash ||
+            item.torrent_hash ||
+            item.infoHash ||
+            item.info_hash ||
+            ''
+        ).toLowerCase();
 
-        for (var i = 0; i < keys.length; i++) {
-            var record = titleCache[keys[i]];
+        var record = null;
 
-            if (record && record.title) {
-                if (
-                    /[А-Яа-яЁё]{2,}/.test(record.title) ||
-                    !/[А-Яа-яЁё]{2,}/.test(fallback)
-                ) {
-                    return record.title;
+        if (hash && titleCache['hash:' + hash]) {
+            record = titleCache['hash:' + hash];
+        }
+
+        if (!record) {
+            var keys = getExactKeys(raw);
+
+            for (var i = 0; i < keys.length; i++) {
+                var candidate = titleCache[keys[i]];
+
+                if (candidate && candidate.title) {
+                    record = candidate;
+                    break;
                 }
             }
         }
 
-        return fallback || raw || 'Фильм';
+        var title = fallback || raw || 'Фильм';
+        var size = getSize(item);
+
+        if (record) {
+            if (
+                /[А-Яа-яЁё]{2,}/.test(record.title) ||
+                !/[А-Яа-яЁё]{2,}/.test(title)
+            ) {
+                title = record.title;
+            }
+
+            if (!size && !record.ambiguous) {
+                size = record.size || '';
+            }
+        } else {
+            var movieKey = getMovieKey(raw);
+
+            var movieRecord = movieKey
+                ? titleCache[movieKey]
+                : null;
+
+            if (movieRecord && movieRecord.title) {
+                if (
+                    /[А-Яа-яЁё]{2,}/.test(
+                        movieRecord.title
+                    ) ||
+                    !/[А-Яа-яЁё]{2,}/.test(title)
+                ) {
+                    title = movieRecord.title;
+                }
+            }
+        }
+
+        return {
+            title: title,
+            size: size
+        };
     }
 
-    function quotedName(value) {
-        return '«' + resolveTitle(value) + '»';
+    function formatMovie(item) {
+        var movie = resolveMovie(item);
+
+        var text = '"' + movie.title + '"';
+
+        if (movie.size) {
+            text += ' (' + movie.size + ')';
+        }
+
+        return text;
     }
 
     function handleEvent(item) {
         if (!item || !item.type) return;
 
-        var name = quotedName(item.name);
+        var movie = formatMovie(item);
 
         switch (item.type) {
             case 'started':
                 notify(
-                    'Загрузка ' + name + ' началась!',
+                    'Загрузка фильма ' +
+                    movie +
+                    ' началась!',
                     'success'
                 );
                 break;
 
             case 'duplicate':
                 notify(
-                    name + ' уже добавлен)',
+                    'Фильм ' +
+                    movie +
+                    ' уже добавлен)',
                     'duplicate'
                 );
                 break;
 
             case 'added':
                 notify(
-                    name + ' добавлен в фильмотеку!',
+                    'Фильм ' +
+                    movie +
+                    ' добавлен в фильмотеку!',
                     'success'
                 );
                 break;
@@ -438,7 +714,9 @@
         })
             .then(function (response) {
                 if (!response.ok) {
-                    throw new Error('HTTP ' + response.status);
+                    throw new Error(
+                        'HTTP ' + response.status
+                    );
                 }
 
                 return response.json();
@@ -454,8 +732,13 @@
                     : [];
 
                 events.forEach(function (item) {
-                    var id = Number(item && item.id || 0);
-                    var eventTime = Number(item && item.time || 0);
+                    var id = Number(
+                        item && item.id || 0
+                    );
+
+                    var eventTime = Number(
+                        item && item.time || 0
+                    );
 
                     if (
                         id > eventCursor &&
@@ -464,7 +747,10 @@
                         handleEvent(item);
                     }
 
-                    eventCursor = Math.max(eventCursor, id);
+                    eventCursor = Math.max(
+                        eventCursor,
+                        id
+                    );
                 });
 
                 eventCursor = Math.max(
@@ -499,6 +785,7 @@
 
         var originalTitle = getTitle(event.element);
         var title = cleanName(originalTitle);
+        var size = getSize(event.element);
 
         event.menu.push({
             title: 'Скачать в мою фильмотеку',
@@ -517,7 +804,12 @@
                         return;
                     }
 
-                    rememberTitle(originalTitle, title);
+                    rememberTitle(
+                        originalTitle,
+                        title,
+                        size,
+                        magnet
+                    );
 
                     var result = window.AndroidJS.openTorrentLink(
                         magnet,
