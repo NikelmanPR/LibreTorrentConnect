@@ -2,11 +2,11 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.8';
+    var VERSION = '1.0.9';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
-    var STORAGE_KEY = 'ltc_movie_titles';
+    var STORAGE_KEY = 'ltc_movie_titles_109';
 
     if (window[FLAG]) return;
 
@@ -39,27 +39,19 @@
 
         function paintNode(node) {
             node.style.setProperty(
-                'background',
-                color,
-                'important'
+                'background', color, 'important'
             );
 
             node.style.setProperty(
-                'background-color',
-                color,
-                'important'
+                'background-color', color, 'important'
             );
 
             node.style.setProperty(
-                'background-image',
-                'none',
-                'important'
+                'background-image', 'none', 'important'
             );
 
             node.style.setProperty(
-                'color',
-                '#ffffff',
-                'important'
+                'color', '#ffffff', 'important'
             );
         }
 
@@ -167,20 +159,42 @@
         ).trim();
     }
 
+    function getMagnetParam(magnet, name) {
+        try {
+            var pattern = new RegExp(
+                '[?&]' + name + '=([^&]*)',
+                'i'
+            );
+
+            var match = String(magnet || '').match(pattern);
+
+            if (!match) return '';
+
+            return decodeURIComponent(
+                match[1].replace(/\+/g, ' ')
+            );
+        } catch (error) {
+            return '';
+        }
+    }
+
+    function getTorrentHash(magnet) {
+        var match = String(magnet || '').match(
+            /urn:btih:([a-z0-9]+)/i
+        );
+
+        return match ? match[1].toLowerCase() : '';
+    }
+
     function formatBytes(value) {
         var bytes = Number(value);
 
-        if (!isFinite(bytes) || bytes <= 0) {
-            return '';
-        }
+        if (!isFinite(bytes) || bytes <= 0) return '';
 
         var units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
         var index = 0;
 
-        while (
-            bytes >= 1024 &&
-            index < units.length - 1
-        ) {
+        while (bytes >= 1024 && index < units.length - 1) {
             bytes /= 1024;
             index++;
         }
@@ -193,7 +207,9 @@
             value === undefined ||
             value === null ||
             value === ''
-        ) return '';
+        ) {
+            return '';
+        }
 
         var text = String(value).trim();
 
@@ -224,15 +240,11 @@
                 'TIB': 'TB'
             };
 
-            unit = units[unit] || unit;
-
-            return amount.toFixed(2) + unit;
+            return amount.toFixed(2) +
+                (units[unit] || unit);
         }
 
-        if (
-            numericBytes &&
-            /^\d+$/.test(text)
-        ) {
+        if (numericBytes && /^\d+$/.test(text)) {
             return formatBytes(text);
         }
 
@@ -259,8 +271,7 @@
 
         for (var i = 0; i < formattedFields.length; i++) {
             var formatted = formatSize(
-                formattedFields[i],
-                false
+                formattedFields[i], false
             );
 
             if (formatted) return formatted;
@@ -280,10 +291,7 @@
         ];
 
         for (var j = 0; j < byteFields.length; j++) {
-            var size = formatSize(
-                byteFields[j],
-                true
-            );
+            var size = formatSize(byteFields[j], true);
 
             if (size) return size;
         }
@@ -291,14 +299,58 @@
         return '';
     }
 
-    function getTorrentHash(magnet) {
-        var match = String(magnet || '').match(
-            /urn:btih:([a-z0-9]+)/i
-        );
+    function getCardSize(element, originalTitle) {
+        try {
+            var nodes = document.querySelectorAll(
+                '.torrent-item'
+            );
 
-        return match
-            ? match[1].toLowerCase()
-            : '';
+            var title = String(originalTitle || '').trim();
+            var matches = [];
+
+            if (!title) return '';
+
+            for (var i = 0; i < nodes.length; i++) {
+                var text = String(
+                    nodes[i].innerText ||
+                    nodes[i].textContent ||
+                    ''
+                );
+
+                if (text.indexOf(title) !== -1) {
+                    matches.push(nodes[i]);
+                }
+            }
+
+            if (matches.length !== 1) return '';
+
+            var cardText = String(
+                matches[0].innerText ||
+                matches[0].textContent ||
+                ''
+            );
+
+            var sizes = cardText.match(
+                /\d+(?:[.,]\d+)?\s*(?:GiB|MiB|TiB|GB|MB|TB|ГБ|МБ|ТБ)(?![A-Za-zА-Яа-яЁё])/gi
+            );
+
+            if (!sizes || !sizes.length) return '';
+
+            var unique = [];
+
+            for (var j = 0; j < sizes.length; j++) {
+                var size = formatSize(sizes[j], false);
+
+                if (size && unique.indexOf(size) === -1) {
+                    unique.push(size);
+                }
+            }
+
+            return unique.length === 1 ? unique[0] : '';
+
+        } catch (error) {
+            return '';
+        }
     }
 
     function cleanName(value) {
@@ -319,12 +371,51 @@
         return name.trim();
     }
 
-    function parseMovieTitle(value) {
-        var original = String(value || '').trim();
+    function normalizeTitle(value) {
+        return String(value || '')
+            .toLowerCase()
+            .replace(/ё/g, 'е')
+            .replace(/[^a-zа-я0-9]+/g, '');
+    }
 
-        if (!original) return '';
+    function getYear(value) {
+        var match = String(value || '').match(
+            /(?:^|[^\d])(19\d{2}|20\d{2})(?!\d)/
+        );
 
-        var name = original;
+        return match ? match[1] : '';
+    }
+
+    function getEpisode(value) {
+        var match = String(value || '').match(
+            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
+        );
+
+        return match ? match[0].toUpperCase() : '';
+    }
+
+    function isRussian(value) {
+        return /[А-Яа-яЁё]{2,}/.test(
+            String(value || '')
+        );
+    }
+
+    function isEnglish(value) {
+        return /[A-Za-z]{2,}/.test(
+            String(value || '')
+        );
+    }
+
+    function isTrackerName(value) {
+        return /^(?:https?:\/\/)?(?:www\.)?[\w.-]+\.(?:info|org|net|com|ru|io|me|to|tv|cc)$/i.test(
+            String(value || '').trim()
+        );
+    }
+
+    function cleanDisplayTitle(value) {
+        var name = String(value || '').trim();
+
+        if (!name || isTrackerName(name)) return '';
 
         name = name.replace(/^.*\\/, '');
 
@@ -333,42 +424,10 @@
             ''
         );
 
-        name = name.replace(/[._]+/g, ' ');
-
-        var yearMatch = name.match(
-            /\((19\d{2}|20\d{2})\)/
-        );
-
-        if (!yearMatch) {
-            yearMatch = name.match(
-                /(?:^|\s)(19\d{2}|20\d{2})(?=\s|$)/
-            );
-        }
-
-        var year = yearMatch ? yearMatch[1] : '';
-
-        var episodeMatch = name.match(
-            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
-        );
-
-        var episode = episodeMatch
-            ? episodeMatch[0].toUpperCase()
-            : '';
-
-        if (yearMatch) {
-            name = name.substring(
-                0,
-                yearMatch.index
-            );
-        }
+        name = name.replace(/\s*\|.*$/, '');
 
         name = name.replace(
-            /\s*\|.*$/,
-            ''
-        );
-
-        name = name.replace(
-            /(?:^|\s)(?:2160p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB[\s-]?(?:DL(?:Rip)?|Rip)|HDR10\+?|HDR|HEVC|x26[45])\b.*$/i,
+            /(?:^|[\s._-])(?:2160p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB[\s._-]?(?:DL(?:Rip)?|Rip)|HDR10\+?|HDR|HEVC|x26[45])\b.*$/i,
             ''
         );
 
@@ -377,61 +436,182 @@
             ''
         );
 
-        var parts = name.split(
-            /\s*\/\s*|\s+\|\s+/
+        name = name.replace(
+            /\s*\((19\d{2}|20\d{2})\)\s*$/,
+            ''
         );
-
-        var russianParts = parts.filter(function (part) {
-            var letters = part.match(
-                /[А-Яа-яЁё]/g
-            ) || [];
-
-            return letters.length >= 2;
-        });
-
-        if (russianParts.length) {
-            name = russianParts[0];
-        } else {
-            name = parts[0] || name;
-        }
 
         name = name.replace(
-            /\s*\([^()]*[A-Za-z][^()]*\)\s*/g,
-            function (part) {
-                return /[А-Яа-яЁё]/.test(part)
-                    ? part
-                    : ' ';
-            }
+            /[\s._-]+(?:19\d{2}|20\d{2})\s*$/,
+            ''
         );
+
+        name = name.replace(/[._]+/g, ' ');
 
         name = name.replace(
             /^[\s«»"'|/–—-]+|[\s«»"'|/–—-]+$/g,
             ''
         );
 
-        name = name.replace(
-            /\s+/g,
-            ' '
-        ).trim();
-
-        if (!name) return original;
-
-        if (year) {
-            name += ' (' + year + ')';
-        }
-
-        if (episode) {
-            name += ' ' + episode;
-        }
-
-        return name;
+        return name.replace(/\s+/g, ' ').trim();
     }
 
-    function normalizeTitle(value) {
-        return String(value || '')
-            .toLowerCase()
-            .replace(/ё/g, 'е')
-            .replace(/[^a-zа-я0-9]+/g, '');
+    function getDisplayMetadata(event, magnet, originalTitle) {
+        var result = {
+            title: '',
+            size: ''
+        };
+
+        try {
+            var element = event.element || {};
+            var activity = null;
+
+            try {
+                if (
+                    Lampa.Activity &&
+                    typeof Lampa.Activity.active === 'function'
+                ) {
+                    activity = Lampa.Activity.active();
+                }
+            } catch (error) {}
+
+            var movies = [
+                event.movie,
+                event.object && event.object.movie,
+                event.data && event.data.movie,
+                activity && activity.movie,
+                activity && activity.object &&
+                    activity.object.movie,
+                activity && activity.params &&
+                    activity.params.movie,
+                activity && activity.card,
+                element.movie
+            ];
+
+            var russian = '';
+            var english = '';
+            var year = '';
+
+            function addTitle(value) {
+                if (typeof value !== 'string') return;
+
+                var name = cleanDisplayTitle(value);
+
+                if (!name) return;
+
+                if (isRussian(name)) {
+                    if (!russian) russian = name;
+                } else if (isEnglish(name)) {
+                    if (!english) english = name;
+                }
+            }
+
+            for (var i = 0; i < movies.length; i++) {
+                var movie = movies[i];
+
+                if (!movie || typeof movie !== 'object') {
+                    continue;
+                }
+
+                addTitle(movie.title);
+                addTitle(movie.name);
+                addTitle(movie.original_title);
+                addTitle(movie.original_name);
+
+                if (!year) {
+                    year = getYear(
+                        movie.release_date ||
+                        movie.first_air_date ||
+                        movie.year ||
+                        ''
+                    );
+                }
+            }
+
+            var raw = String(originalTitle || '').trim();
+
+            if (!year) {
+                year = getYear(raw);
+            }
+
+            var candidates = [
+                raw,
+                element.Title,
+                element.title,
+                element.Name,
+                element.name,
+                element.original_title,
+                element.original_name,
+                getMagnetParam(magnet, 'dn')
+            ];
+
+            for (var j = 0; j < candidates.length; j++) {
+                if (typeof candidates[j] !== 'string') {
+                    continue;
+                }
+
+                var candidate = candidates[j].trim();
+
+                if (!candidate || isTrackerName(candidate)) {
+                    continue;
+                }
+
+                if (!year) {
+                    year = getYear(candidate);
+                }
+
+                candidate = candidate.replace(/\s*\|.*$/, '');
+
+                var parts = candidate.split(/\s*\/\s*/);
+
+                for (var k = 0; k < parts.length; k++) {
+                    addTitle(parts[k]);
+                }
+            }
+
+            var title = russian || english;
+
+            if (title) {
+                result.title = title;
+
+                if (year) {
+                    result.title += ' (' + year + ')';
+                }
+
+                var episode = getEpisode(raw);
+
+                if (
+                    episode &&
+                    result.title.indexOf(episode) === -1
+                ) {
+                    result.title += ' ' + episode;
+                }
+            }
+
+        } catch (error) {}
+
+        try {
+            var selected = event.element || {};
+
+            result.size = getSize(selected);
+
+            if (!result.size) {
+                result.size = formatSize(
+                    getMagnetParam(magnet, 'xl'),
+                    true
+                );
+            }
+
+            if (!result.size) {
+                result.size = getCardSize(
+                    selected,
+                    originalTitle
+                );
+            }
+
+        } catch (error) {}
+
+        return result;
     }
 
     function getExactKeys(value) {
@@ -444,10 +624,7 @@
         function add(value) {
             var key = normalizeTitle(value);
 
-            if (
-                key.length >= 3 &&
-                keys.indexOf(key) === -1
-            ) {
+            if (key.length >= 3 && keys.indexOf(key) === -1) {
                 keys.push(key);
             }
         }
@@ -458,26 +635,13 @@
         return keys;
     }
 
-    function getMovieKey(value) {
-        var key = normalizeTitle(
-            parseMovieTitle(value)
-        );
-
-        return key.length >= 3
-            ? 'movie:' + key
-            : '';
-    }
-
     function saveTitleCache() {
         try {
             var keys = Object.keys(titleCache);
 
             keys.sort(function (a, b) {
-                return (
-                    titleCache[b].time || 0
-                ) - (
-                    titleCache[a].time || 0
-                );
+                return (titleCache[b].time || 0) -
+                    (titleCache[a].time || 0);
             });
 
             for (var i = 1000; i < keys.length; i++) {
@@ -488,6 +652,7 @@
                 STORAGE_KEY,
                 JSON.stringify(titleCache)
             );
+
         } catch (error) {}
     }
 
@@ -495,150 +660,133 @@
         originalTitle,
         sentTitle,
         size,
-        magnet
+        magnet,
+        metadata
     ) {
-        var display = parseMovieTitle(
-            originalTitle
-        );
+        try {
+            metadata = metadata || {};
 
-        if (!display) return;
+            var hash = getTorrentHash(magnet);
 
-        var hash = getTorrentHash(magnet);
+            var display = metadata.title ||
+                sentTitle ||
+                originalTitle ||
+                '';
 
-        var record = {
-            title: display,
-            size: size || '',
-            hash: hash,
-            time: Date.now()
-        };
+            if (!display) return;
 
-        if (hash) {
-            titleCache['hash:' + hash] = record;
-        }
-
-        var keys = getExactKeys(originalTitle)
-            .concat(getExactKeys(sentTitle));
-
-        keys.forEach(function (key) {
-            var previous = titleCache[key];
-
-            if (
-                previous &&
-                previous.ambiguous
-            ) {
-                titleCache[key] = {
-                    title: display,
-                    size: '',
-                    ambiguous: true,
-                    time: Date.now()
-                };
-
-                return;
-            }
-
-            if (
-                previous &&
-                previous.hash &&
-                hash &&
-                previous.hash !== hash
-            ) {
-                titleCache[key] = {
-                    title: display,
-                    size: '',
-                    ambiguous: true,
-                    time: Date.now()
-                };
-
-                return;
-            }
-
-            titleCache[key] = record;
-        });
-
-        var movieKeys = [
-            getMovieKey(originalTitle),
-            getMovieKey(sentTitle)
-        ];
-
-        movieKeys.forEach(function (key) {
-            if (!key) return;
-
-            titleCache[key] = {
+            var record = {
                 title: display,
-                size: '',
+                size: metadata.size || size || '',
+                hash: hash,
                 time: Date.now()
             };
-        });
 
-        saveTitleCache();
+            if (hash) {
+                titleCache['hash:' + hash] = record;
+            }
+
+            var keys = getExactKeys(originalTitle)
+                .concat(getExactKeys(sentTitle));
+
+            keys.forEach(function (key) {
+                var previous = titleCache[key];
+
+                if (
+                    previous &&
+                    (
+                        previous.ambiguous ||
+                        (
+                            previous.hash &&
+                            hash &&
+                            previous.hash !== hash
+                        )
+                    )
+                ) {
+                    var sameTitle =
+                        normalizeTitle(previous.title) ===
+                        normalizeTitle(record.title);
+
+                    titleCache[key] = {
+                        title: sameTitle ? record.title : '',
+                        size: '',
+                        ambiguous: true,
+                        time: Date.now()
+                    };
+
+                    return;
+                }
+
+                titleCache[key] = record;
+            });
+
+            saveTitleCache();
+
+        } catch (error) {}
     }
 
     function resolveMovie(item) {
-        var raw = String(
-            item.name || ''
-        ).trim();
+        var raw = String(item.name || '').trim();
 
-        var fallback = parseMovieTitle(raw);
-
-        var hash = String(
-            item.hash ||
-            item.torrent_hash ||
-            item.infoHash ||
-            item.info_hash ||
-            ''
-        ).toLowerCase();
-
-        var record = null;
-
-        if (hash && titleCache['hash:' + hash]) {
-            record = titleCache['hash:' + hash];
-        }
-
-        if (!record) {
-            var keys = getExactKeys(raw);
-
-            for (var i = 0; i < keys.length; i++) {
-                var candidate = titleCache[keys[i]];
-
-                if (candidate && candidate.title) {
-                    record = candidate;
-                    break;
-                }
-            }
-        }
-
-        var title = fallback || raw || 'Фильм';
+        var title = raw || 'Фильм';
         var size = getSize(item);
 
-        if (record) {
-            if (
-                /[А-Яа-яЁё]{2,}/.test(record.title) ||
-                !/[А-Яа-яЁё]{2,}/.test(title)
-            ) {
-                title = record.title;
+        try {
+            var hash = String(
+                item.hash ||
+                item.torrent_hash ||
+                item.infoHash ||
+                item.info_hash ||
+                ''
+            ).toLowerCase();
+
+            if (!hash && item.magnet) {
+                hash = getTorrentHash(item.magnet);
             }
 
-            if (!size && !record.ambiguous) {
-                size = record.size || '';
+            var record = null;
+
+            if (hash && titleCache['hash:' + hash]) {
+                record = titleCache['hash:' + hash];
             }
-        } else {
-            var movieKey = getMovieKey(raw);
 
-            var movieRecord = movieKey
-                ? titleCache[movieKey]
-                : null;
+            if (!record) {
+                var keys = getExactKeys(raw);
 
-            if (movieRecord && movieRecord.title) {
-                if (
-                    /[А-Яа-яЁё]{2,}/.test(
-                        movieRecord.title
-                    ) ||
-                    !/[А-Яа-яЁё]{2,}/.test(title)
-                ) {
-                    title = movieRecord.title;
+                for (var i = 0; i < keys.length; i++) {
+                    var candidate = titleCache[keys[i]];
+
+                    if (!candidate) continue;
+
+                    if (
+                        hash &&
+                        candidate.hash &&
+                        hash !== candidate.hash
+                    ) {
+                        continue;
+                    }
+
+                    if (candidate.title) {
+                        record = candidate;
+                        break;
+                    }
                 }
             }
-        }
+
+            if (record) {
+                if (
+                    isRussian(record.title) ||
+                    !isRussian(title)
+                ) {
+                    title = record.title || title;
+                }
+
+                if (!size && !record.ambiguous) {
+                    size = record.size || '';
+                }
+            }
+
+        } catch (error) {}
 
         return {
             title: title,
@@ -708,60 +856,53 @@
 
         pollInFlight = true;
 
-        fetch(EVENT_URL + '?after=' + eventCursor, {
-            method: 'GET',
-            cache: 'no-store'
+        fetch(
+            EVENT_URL + '?after=' + eventCursor,
+            {
+                method: 'GET',
+                cache: 'no-store'
+            }
+        )
+        .then(function (response) {
+            if (!response.ok) {
+                throw new Error('HTTP ' + response.status);
+            }
+
+            return response.json();
         })
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error(
-                        'HTTP ' + response.status
-                    );
+        .then(function (data) {
+            if (Number(data.latest || 0) < eventCursor) {
+                eventCursor = 0;
+                return;
+            }
+
+            var events = data && Array.isArray(data.events)
+                ? data.events
+                : [];
+
+            events.forEach(function (item) {
+                var id = Number(item && item.id || 0);
+                var eventTime = Number(item && item.time || 0);
+
+                if (
+                    id > eventCursor &&
+                    eventTime >= pluginStartedAt
+                ) {
+                    handleEvent(item);
                 }
 
-                return response.json();
-            })
-            .then(function (data) {
-                if (Number(data.latest || 0) < eventCursor) {
-                    eventCursor = 0;
-                    return;
-                }
-
-                var events = data && Array.isArray(data.events)
-                    ? data.events
-                    : [];
-
-                events.forEach(function (item) {
-                    var id = Number(
-                        item && item.id || 0
-                    );
-
-                    var eventTime = Number(
-                        item && item.time || 0
-                    );
-
-                    if (
-                        id > eventCursor &&
-                        eventTime >= pluginStartedAt
-                    ) {
-                        handleEvent(item);
-                    }
-
-                    eventCursor = Math.max(
-                        eventCursor,
-                        id
-                    );
-                });
-
-                eventCursor = Math.max(
-                    eventCursor,
-                    Number(data.latest || 0)
-                );
-            })
-            .catch(function () {})
-            .then(function () {
-                pollInFlight = false;
+                eventCursor = Math.max(eventCursor, id);
             });
+
+            eventCursor = Math.max(
+                eventCursor,
+                Number(data.latest || 0)
+            );
+        })
+        .catch(function () {})
+        .then(function () {
+            pollInFlight = false;
+        });
     }
 
     function addMenuAction(event) {
@@ -770,12 +911,16 @@
             event.type !== 'onlong' ||
             !event.menu ||
             !event.element
-        ) return;
+        ) {
+            return;
+        }
 
         if (
             typeof event.menu.push !== 'function' ||
             event.__ltcAdded
-        ) return;
+        ) {
+            return;
+        }
 
         var magnet = getMagnet(event.element);
 
@@ -787,6 +932,19 @@
         var title = cleanName(originalTitle);
         var size = getSize(event.element);
 
+        var metadata = {
+            title: '',
+            size: ''
+        };
+
+        try {
+            metadata = getDisplayMetadata(
+                event,
+                magnet,
+                originalTitle
+            );
+        } catch (error) {}
+
         event.menu.push({
             title: 'Скачать в мою фильмотеку',
 
@@ -794,7 +952,8 @@
                 try {
                     if (
                         !window.AndroidJS ||
-                        typeof window.AndroidJS.openTorrentLink !== 'function'
+                        typeof window.AndroidJS.openTorrentLink
+                            !== 'function'
                     ) {
                         notify(
                             'Ошибка при загрузке!',
@@ -808,16 +967,18 @@
                         originalTitle,
                         title,
                         size,
-                        magnet
+                        magnet,
+                        metadata
                     );
 
-                    var result = window.AndroidJS.openTorrentLink(
-                        magnet,
-                        JSON.stringify({
-                            title: title,
-                            poster: 'LTC_AUTO_ADD'
-                        })
-                    );
+                    var result =
+                        window.AndroidJS.openTorrentLink(
+                            magnet,
+                            JSON.stringify({
+                                title: title,
+                                poster: 'LTC_AUTO_ADD'
+                            })
+                        );
 
                     if (result === false) {
                         notify(
@@ -830,6 +991,7 @@
                             'success'
                         );
                     }
+
                 } catch (error) {
                     notify(
                         'Ошибка при загрузке!',
@@ -846,18 +1008,29 @@
         Lampa.SettingsApi.addComponent({
             component: COMPONENT,
             name: 'LTConnect',
-            icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>'
+
+            icon:
+                '<svg xmlns="http://www.w3.org/2000/svg" ' +
+                'viewBox="0 0 24 24" fill="none" ' +
+                'stroke="currentColor" stroke-width="2" ' +
+                'stroke-linecap="round" ' +
+                'stroke-linejoin="round">' +
+                '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>' +
+                '</svg>'
         });
 
         Lampa.SettingsApi.addParam({
             component: COMPONENT,
+
             param: {
                 name: 'ltconnect_info',
                 type: 'static',
                 default: true
             },
+
             field: {
                 name: 'LTConnect ' + VERSION,
+
                 description:
                     'Добавление и загрузка торрентов через LTConnect.' +
                     '<br><br>' +
@@ -878,7 +1051,9 @@
             !window.Lampa ||
             !Lampa.Listener ||
             !Lampa.SettingsApi
-        ) return;
+        ) {
+            return;
+        }
 
         try {
             registerSettings();
