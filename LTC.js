@@ -2,7 +2,7 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.3';
+    var VERSION = '1.0.4';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
@@ -16,78 +16,242 @@
     var pluginStartedAt = Date.now();
 
     function notify(message, type) {
-        var color = type === 'error' ? '#b71c1c' : '#2e7d32';
-        var before = Array.prototype.slice.call(document.querySelectorAll('.noty, .noty__item'));
+        var color = '#2e7d32';
+
+        if (type === 'error') {
+            color = '#b71c1c';
+        } else if (type === 'duplicate') {
+            color = '#d81b60';
+        }
+
+        var before = Array.prototype.slice.call(
+            document.querySelectorAll('.noty, .noty__item')
+        );
+
         var observer;
+
         function paint() {
             var nodes = document.querySelectorAll('.noty, .noty__item');
+
             for (var i = nodes.length - 1; i >= 0; i--) {
                 var node = nodes[i];
-                if (before.indexOf(node) < 0 && node.textContent.trim() === message) {
-                    node.style.setProperty('background-color', color, 'important');
-                    node.style.setProperty('color', '#fff', 'important');
+
+                if (
+                    before.indexOf(node) < 0 &&
+                    node.textContent.trim() === message
+                ) {
+                    node.style.setProperty(
+                        'background-color',
+                        color,
+                        'important'
+                    );
+
+                    node.style.setProperty(
+                        'color',
+                        '#fff',
+                        'important'
+                    );
+
                     if (observer) observer.disconnect();
                     return;
                 }
             }
         }
+
         if (window.MutationObserver) {
             observer = new MutationObserver(paint);
-            observer.observe(document.body, {childList: true, subtree: true});
+
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true
+            });
         }
+
         Lampa.Noty.show(message);
         paint();
-        setTimeout(function () { if (observer) observer.disconnect(); }, 2000);
+
+        setTimeout(function () {
+            if (observer) observer.disconnect();
+        }, 2000);
     }
 
     function getMagnet(element) {
         if (!element) return '';
-        if (element.MagnetUri) return String(element.MagnetUri);
-        if (/^magnet:/i.test(element.Link || '')) return String(element.Link);
-        if (element.torrent_hash) {
-            return 'magnet:?xt=urn:btih:' + String(element.torrent_hash);
+
+        if (element.MagnetUri) {
+            return String(element.MagnetUri);
         }
+
+        if (/^magnet:/i.test(element.Link || '')) {
+            return String(element.Link);
+        }
+
+        if (element.torrent_hash) {
+            return 'magnet:?xt=urn:btih:' +
+                String(element.torrent_hash);
+        }
+
         return '';
     }
 
     function getTitle(element) {
         if (!element) return '';
-        return String(element.Title || element.title || element.name || element.path_human || '').trim();
+
+        return String(
+            element.Title ||
+            element.title ||
+            element.name ||
+            element.path_human ||
+            ''
+        ).trim();
     }
 
     function cleanName(value) {
         var name = String(value || '').trim();
+
         name = name.replace(/^.*[\\/]/, '');
-        name = name.replace(/\.(mkv|mp4|avi|mov|webm|torrent|m4v|ts)$/i, '');
-        name = name.replace(/[ ._-]+(?:2160p|1080p|720p|480p|UHD|BluRay|WEB[ ._-]?(?:DL|Rip)|HDR|HEVC|x26[45])(?:[ ._-].*)?$/i, '');
+
+        name = name.replace(
+            /\.(mkv|mp4|avi|mov|webm|torrent|m4v|ts)$/i,
+            ''
+        );
+
+        name = name.replace(
+            /[ ._-]+(?:2160p|1080p|720p|480p|UHD|BluRay|WEB[ ._-]?(?:DL|Rip)|HDR|HEVC|x26[45])(?:[ ._-].*)?$/i,
+            ''
+        );
+
         return name.trim();
+    }
+
+    function displayName(value) {
+        var name = String(value || '').trim();
+
+        name = name.replace(/^.*\\/, '');
+
+        name = name.replace(
+            /\.(mkv|mp4|avi|mov|webm|torrent|m4v|ts)$/i,
+            ''
+        );
+
+        var episode = name.match(
+            /\bS\d{1,2}(?:E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
+        );
+
+        name = name.replace(
+            /[ ._-]+(?:2160p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB[ ._-]?(?:DL|Rip)|HDR|HEVC|x26[45])(?:[ ._-].*)?$/i,
+            ''
+        );
+
+        name = name.replace(/[._]+/g, ' ');
+
+        name = name.replace(
+            /\s*[\[(]?(?:19|20)\d{2}[\])]?(?=\s|$)/g,
+            ' '
+        );
+
+        name = name.replace(
+            /\bS\d{1,2}(?:E\d{1,3}(?:[-E]+\d{1,3})?)?\b/gi,
+            ' '
+        );
+
+        name = name.replace(/\s+/g, ' ').trim();
+
+        if (/[А-Яа-яЁё]/.test(name)) {
+            var parts = name.split(
+                /\s*\/\s*|\s*\|\s*|\s+[-–—]\s+/
+            );
+
+            var russianParts = parts.filter(function (part) {
+                return /[А-Яа-яЁё]/.test(part);
+            });
+
+            if (russianParts.length) {
+                name = russianParts.join(' — ');
+            }
+
+            name = name.replace(
+                /\([^()]*[A-Za-z][^()]*\)/g,
+                function (part) {
+                    return /[А-Яа-яЁё]/.test(part)
+                        ? part
+                        : '';
+                }
+            );
+
+            var russianName = name.match(
+                /[А-Яа-яЁё][А-Яа-яЁё0-9\s:!?.,«»"'–—-]*/
+            );
+
+            if (russianName) {
+                name = russianName[0];
+            }
+        }
+
+        name = name.replace(
+            /^[\s«»"'.,:;|/–—-]+|[\s«»"'.,:;|/–—-]+$/g,
+            ''
+        );
+
+        name = name.replace(/\s+/g, ' ').trim();
+
+        if (!name) {
+            name = cleanName(value) || 'Фильм';
+        }
+
+        if (episode) {
+            name += ' ' + episode[0].toUpperCase();
+        }
+
+        return name;
+    }
+
+    function quotedName(value) {
+        return '«' + displayName(value) + '»';
     }
 
     function handleEvent(item) {
         if (!item || !item.type) return;
 
-        var name = cleanName(item.name) || 'Фильм';
+        var name = quotedName(item.name);
 
         switch (item.type) {
             case 'started':
-                notify('Загрузка ' + name + ' началась!', 'success');
+                notify(
+                    'Загрузка ' + name + ' началась!',
+                    'success'
+                );
                 break;
-            case 'added':
-                notify(name + ' добавлен в фильмотеку!', 'success');
-                break;
-            case 'error':
-                notify('Ошибка при загрузке!', 'error');
-                break;
+
             case 'duplicate':
+                notify(
+                    name + ' уже скачивается...',
+                    'duplicate'
+                );
+                break;
+
+            case 'added':
+                notify(
+                    name + ' добавлен в фильмотеку!',
+                    'success'
+                );
+                break;
+
+            case 'error':
+                notify(
+                    'Ошибка при загрузке!',
+                    'error'
+                );
+                break;
+
             case 'finished':
-                // No user notification: duplicates and download completion alone
-                // do not mean that the file has been moved into Movies.
                 break;
         }
     }
 
     function pollEvents() {
         if (!window.fetch || pollInFlight) return;
+
         pollInFlight = true;
 
         fetch(EVENT_URL + '?after=' + eventCursor, {
@@ -95,25 +259,42 @@
             cache: 'no-store'
         })
             .then(function (response) {
-                if (!response.ok) throw new Error('HTTP ' + response.status);
+                if (!response.ok) {
+                    throw new Error('HTTP ' + response.status);
+                }
+
                 return response.json();
             })
             .then(function (data) {
-                if (Number(data.latest || 0) < eventCursor) { eventCursor = 0; return; }
-                var events = data && Array.isArray(data.events) ? data.events : [];
+                if (Number(data.latest || 0) < eventCursor) {
+                    eventCursor = 0;
+                    return;
+                }
+
+                var events = data && Array.isArray(data.events)
+                    ? data.events
+                    : [];
 
                 events.forEach(function (item) {
                     var id = Number(item && item.id || 0);
                     var eventTime = Number(item && item.time || 0);
-                    if (id > eventCursor && eventTime >= pluginStartedAt) {
+
+                    if (
+                        id > eventCursor &&
+                        eventTime >= pluginStartedAt
+                    ) {
                         handleEvent(item);
                     }
+
                     eventCursor = Math.max(eventCursor, id);
                 });
 
                 firstPoll = false;
 
-                eventCursor = Math.max(eventCursor, Number(data.latest || 0));
+                eventCursor = Math.max(
+                    eventCursor,
+                    Number(data.latest || 0)
+                );
             })
             .catch(function () {})
             .then(function () {
@@ -122,36 +303,67 @@
     }
 
     function addMenuAction(event) {
-        if (!event || event.type !== 'onlong' || !event.menu || !event.element) return;
-        if (typeof event.menu.push !== 'function' || event.__ltcAdded) return;
+        if (
+            !event ||
+            event.type !== 'onlong' ||
+            !event.menu ||
+            !event.element
+        ) return;
+
+        if (
+            typeof event.menu.push !== 'function' ||
+            event.__ltcAdded
+        ) return;
 
         var magnet = getMagnet(event.element);
+
         if (!magnet) return;
 
         event.__ltcAdded = true;
+
         var title = cleanName(getTitle(event.element));
 
         event.menu.push({
             title: 'Скачать в мою фильмотеку',
+
             onSelect: function () {
                 try {
-                    if (!window.AndroidJS || typeof window.AndroidJS.openTorrentLink !== 'function') {
-                        notify('Ошибка при загрузке!', 'error');
+                    if (
+                        !window.AndroidJS ||
+                        typeof window.AndroidJS.openTorrentLink !== 'function'
+                    ) {
+                        notify(
+                            'Ошибка при загрузке!',
+                            'error'
+                        );
+
                         return;
                     }
 
-                    var result = window.AndroidJS.openTorrentLink(magnet, JSON.stringify({
-                        title: title,
-                        poster: 'LTC_AUTO_ADD'
-                    }));
+                    var result = window.AndroidJS.openTorrentLink(
+                        magnet,
+                        JSON.stringify({
+                            title: title,
+                            poster: 'LTC_AUTO_ADD'
+                        })
+                    );
 
                     if (result === false) {
-                        notify('Ошибка при загрузке!', 'error');
+                        notify(
+                            'Ошибка при загрузке!',
+                            'error'
+                        );
                     } else {
-                        notify('Magnet ссылка отправлена...', 'success');
+                        notify(
+                            'Magnet ссылка отправлена...',
+                            'success'
+                        );
                     }
                 } catch (error) {
-                    notify('Ошибка при загрузке!', 'error');
+                    notify(
+                        'Ошибка при загрузке!',
+                        'error'
+                    );
                 }
             }
         });
@@ -190,28 +402,57 @@
 
     function start() {
         if (window[FLAG]) return;
-        if (!window.Lampa || !Lampa.Listener || !Lampa.SettingsApi) return;
+
+        if (
+            !window.Lampa ||
+            !Lampa.Listener ||
+            !Lampa.SettingsApi
+        ) return;
 
         try {
             registerSettings();
-            Lampa.Listener.follow('torrent', addMenuAction);
-            Lampa.Listener.follow('torrent_file', addMenuAction);
+
+            Lampa.Listener.follow(
+                'torrent',
+                addMenuAction
+            );
+
+            Lampa.Listener.follow(
+                'torrent_file',
+                addMenuAction
+            );
 
             pollEvents();
-            if (!pollTimer) pollTimer = setInterval(pollEvents, POLL_INTERVAL);
+
+            if (!pollTimer) {
+                pollTimer = setInterval(
+                    pollEvents,
+                    POLL_INTERVAL
+                );
+            }
 
             window[FLAG] = true;
             window.__LTC_VERSION__ = VERSION;
+
         } catch (error) {
-            console.error('[LTConnect] Plugin registration failed', error);
+            console.error(
+                '[LTConnect] Plugin registration failed',
+                error
+            );
         }
     }
 
     if (window.appready) {
         start();
-    } else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow) {
+    } else if (
+        window.Lampa &&
+        Lampa.Listener &&
+        Lampa.Listener.follow
+    ) {
         Lampa.Listener.follow('app', function (event) {
-            if (event && event.type === 'ready') start();
+            if (event && event.type === 'ready') {
+                start();
+            }
         });
     }
 })();
