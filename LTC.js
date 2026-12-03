@@ -2,10 +2,11 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.6';
+    var VERSION = '1.0.7';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
+    var STORAGE_KEY = 'ltc_movie_titles';
 
     if (window[FLAG]) return;
 
@@ -13,6 +14,15 @@
     var pollTimer = null;
     var pollInFlight = false;
     var pluginStartedAt = Date.now();
+    var titleCache = {};
+
+    try {
+        titleCache = JSON.parse(
+            localStorage.getItem(STORAGE_KEY) || '{}'
+        ) || {};
+    } catch (error) {
+        titleCache = {};
+    }
 
     function notify(message, type) {
         if (!window.Lampa || !Lampa.Noty) return;
@@ -123,8 +133,6 @@
         } catch (error) {
             if (observer) observer.disconnect();
             if (timer) clearInterval(timer);
-
-            console.error('[LTC] Notification error:', error);
         }
     }
 
@@ -177,17 +185,213 @@
         return name.trim();
     }
 
+    function parseMovieTitle(value) {
+        var original = String(value || '').trim();
+
+        if (!original) return '';
+
+        var name = original;
+
+        name = name.replace(/^.*\\/, '');
+
+        name = name.replace(
+            /\.(mkv|mp4|avi|mov|webm|torrent|m4v|ts)$/i,
+            ''
+        );
+
+        name = name.replace(/[._]+/g, ' ');
+
+        var yearMatch = name.match(
+            /\((19\d{2}|20\d{2})\)/
+        );
+
+        if (!yearMatch) {
+            yearMatch = name.match(
+                /(?:^|\s)(19\d{2}|20\d{2})(?=\s|$)/
+            );
+        }
+
+        var year = yearMatch ? yearMatch[1] : '';
+
+        var episodeMatch = name.match(
+            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/i
+        );
+
+        var episode = episodeMatch
+            ? episodeMatch[0].toUpperCase()
+            : '';
+
+        if (yearMatch) {
+            name = name.substring(0, yearMatch.index);
+        }
+
+        name = name.replace(
+            /\s*\|.*$/,
+            ''
+        );
+
+        name = name.replace(
+            /(?:^|\s)(?:2160p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB[\s-]?(?:DL(?:Rip)?|Rip)|HDR10\+?|HDR|HEVC|x26[45])\b.*$/i,
+            ''
+        );
+
+        name = name.replace(
+            /\bS\d{1,2}(?:\s*E\d{1,3}(?:[-E]+\d{1,3})?)?\b/gi,
+            ''
+        );
+
+        var parts = name.split(
+            /\s*\/\s*|\s+\|\s+/
+        );
+
+        var russianParts = parts.filter(function (part) {
+            var letters = part.match(/[А-Яа-яЁё]/g) || [];
+            return letters.length >= 2;
+        });
+
+        if (russianParts.length) {
+            name = russianParts[0];
+        } else {
+            name = parts[0] || name;
+        }
+
+        name = name.replace(
+            /\s*\([^()]*[A-Za-z][^()]*\)\s*/g,
+            function (part) {
+                return /[А-Яа-яЁё]/.test(part)
+                    ? part
+                    : ' ';
+            }
+        );
+
+        name = name.replace(
+            /^[\s«»"'|/–—-]+|[\s«»"'|/–—-]+$/g,
+            ''
+        );
+
+        name = name.replace(/\s+/g, ' ').trim();
+
+        if (!name) {
+            return original;
+        }
+
+        if (year) {
+            name += ' (' + year + ')';
+        }
+
+        if (episode) {
+            name += ' ' + episode;
+        }
+
+        return name;
+    }
+
+    function normalizeTitle(value) {
+        return String(value || '')
+            .toLowerCase()
+            .replace(/ё/g, 'е')
+            .replace(/[^a-zа-я0-9]+/g, '');
+    }
+
+    function getTitleKeys(value) {
+        var raw = String(value || '').trim();
+
+        if (!raw) return [];
+
+        var keys = [];
+
+        function add(value) {
+            var key = normalizeTitle(value);
+
+            if (
+                key.length >= 3 &&
+                keys.indexOf(key) === -1
+            ) {
+                keys.push(key);
+            }
+        }
+
+        add(raw);
+        add(cleanName(raw));
+        add(parseMovieTitle(raw));
+
+        return keys;
+    }
+
+    function saveTitleCache() {
+        try {
+            var keys = Object.keys(titleCache);
+
+            keys.sort(function (a, b) {
+                return (
+                    titleCache[b].time || 0
+                ) - (
+                    titleCache[a].time || 0
+                );
+            });
+
+            for (var i = 500; i < keys.length; i++) {
+                delete titleCache[keys[i]];
+            }
+
+            localStorage.setItem(
+                STORAGE_KEY,
+                JSON.stringify(titleCache)
+            );
+        } catch (error) {}
+    }
+
+    function rememberTitle(originalTitle, sentTitle) {
+        var display = parseMovieTitle(originalTitle);
+
+        if (!display) return;
+
+        var record = {
+            title: display,
+            time: Date.now()
+        };
+
+        var keys = getTitleKeys(originalTitle)
+            .concat(getTitleKeys(sentTitle));
+
+        keys.forEach(function (key) {
+            titleCache[key] = record;
+        });
+
+        saveTitleCache();
+    }
+
+    function resolveTitle(value) {
+        var raw = String(value || '').trim();
+
+        var fallback = parseMovieTitle(raw);
+
+        var keys = getTitleKeys(raw);
+
+        for (var i = 0; i < keys.length; i++) {
+            var record = titleCache[keys[i]];
+
+            if (record && record.title) {
+                if (
+                    /[А-Яа-яЁё]{2,}/.test(record.title) ||
+                    !/[А-Яа-яЁё]{2,}/.test(fallback)
+                ) {
+                    return record.title;
+                }
+            }
+        }
+
+        return fallback || raw || 'Фильм';
+    }
+
+    function quotedName(value) {
+        return '«' + resolveTitle(value) + '»';
+    }
+
     function handleEvent(item) {
         if (!item || !item.type) return;
 
-        console.log(
-            '[LTC ' + VERSION + '] EVENT:',
-            JSON.stringify(item)
-        );
-
-        var rawName = String(item.name || '').trim();
-
-        var name = '«' + (rawName || 'Фильм') + '»';
+        var name = quotedName(item.name);
 
         switch (item.type) {
             case 'started':
@@ -199,7 +403,7 @@
 
             case 'duplicate':
                 notify(
-                    name + ' уже скачивается...',
+                    name + ' уже добавлен)',
                     'duplicate'
                 );
                 break;
@@ -301,16 +505,6 @@
 
             onSelect: function () {
                 try {
-                    console.log(
-                        '[LTC ' + VERSION + '] ORIGINAL TITLE:',
-                        originalTitle
-                    );
-
-                    console.log(
-                        '[LTC ' + VERSION + '] SENT TITLE:',
-                        title
-                    );
-
                     if (
                         !window.AndroidJS ||
                         typeof window.AndroidJS.openTorrentLink !== 'function'
@@ -322,6 +516,8 @@
 
                         return;
                     }
+
+                    rememberTitle(originalTitle, title);
 
                     var result = window.AndroidJS.openTorrentLink(
                         magnet,
@@ -416,8 +612,6 @@
 
             window[FLAG] = true;
             window.__LTC_VERSION__ = VERSION;
-
-            console.log('[LTC] Version ' + VERSION + ' loaded');
 
         } catch (error) {
             console.error(
