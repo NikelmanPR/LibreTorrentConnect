@@ -26,7 +26,7 @@
 
     function notify(message, type) {
         if (!window.Lampa || !Lampa.Noty) return;
-    
+
         try {
             if (type === 'duplicate') {
                 Lampa.Noty.show(
@@ -36,12 +36,12 @@
                         type: 'warning'
                     }
                 );
-    
+
                 setTimeout(function () {
                     var nodes = document.querySelectorAll(
                         '.noty, .noty__item, .noty__text'
                     );
-    
+
                     for (var i = nodes.length - 1; i >= 0; i--) {
                         if (
                             nodes[i].textContent.trim() === message
@@ -51,13 +51,13 @@
                                 '#ff1493',
                                 'important'
                             );
-    
+
                             nodes[i].style.setProperty(
                                 'background',
                                 '#ff1493',
                                 'important'
                             );
-    
+
                             nodes[i].style.setProperty(
                                 'color',
                                 '#ffffff',
@@ -66,107 +66,15 @@
                         }
                     }
                 }, 50);
-    
+
             } else {
                 Lampa.Noty.show(message);
             }
         } catch (error) {
-            console.error('[LTConnect] Notification error:', error);
-        }
-}
-
-        var color = colors[type] || colors.success;
-        var observer;
-        var timer;
-
-        function paintNode(node) {
-            node.style.setProperty(
-                'background', color, 'important'
+            console.error(
+                '[LTConnect] Notification error:',
+                error
             );
-
-            node.style.setProperty(
-                'background-color', color, 'important'
-            );
-
-            node.style.setProperty(
-                'background-image', 'none', 'important'
-            );
-
-            node.style.setProperty(
-                'color', '#ffffff', 'important'
-            );
-        }
-
-        function paint() {
-            var nodes = document.querySelectorAll(
-                '.noty, .noty__item, .noty__text'
-            );
-
-            var found = false;
-
-            for (var i = nodes.length - 1; i >= 0; i--) {
-                var node = nodes[i];
-
-                if (node.textContent.trim() !== message) {
-                    continue;
-                }
-
-                paintNode(node);
-
-                var parent = node.parentElement;
-
-                while (parent) {
-                    if (
-                        parent.matches(
-                            '.noty, .noty__item, .noty__text'
-                        ) &&
-                        parent.textContent.trim() === message
-                    ) {
-                        paintNode(parent);
-                    } else {
-                        break;
-                    }
-
-                    parent = parent.parentElement;
-                }
-
-                var children = node.querySelectorAll('*');
-
-                for (var j = 0; j < children.length; j++) {
-                    paintNode(children[j]);
-                }
-
-                found = true;
-            }
-
-            return found;
-        }
-
-        try {
-            if (window.MutationObserver && document.body) {
-                observer = new MutationObserver(paint);
-
-                observer.observe(document.body, {
-                    childList: true,
-                    subtree: true,
-                    characterData: true
-                });
-            }
-
-            Lampa.Noty.show(message);
-
-            paint();
-
-            timer = setInterval(paint, 100);
-
-            setTimeout(function () {
-                if (observer) observer.disconnect();
-                if (timer) clearInterval(timer);
-            }, 3000);
-
-        } catch (error) {
-            if (observer) observer.disconnect();
-            if (timer) clearInterval(timer);
         }
     }
 
