@@ -24,21 +24,11 @@
         titleCache = {};
     }
 
-    function notify(message, type) {
+    function notify(message) {
         if (!window.Lampa || !Lampa.Noty) return;
 
         try {
-            if (type === 'duplicate') {
-                Lampa.Noty.show(
-                    message,
-                    {
-                        time: 5000,
-                        type: 'warning'
-                    }
-                );
-            } else {
-                Lampa.Noty.show(message);
-            }
+            Lampa.Noty.show(message);
         } catch (error) {
             console.error(
                 '[LTConnect] Notification error:',
