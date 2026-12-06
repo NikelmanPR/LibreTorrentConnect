@@ -26,12 +26,54 @@
 
     function notify(message, type) {
         if (!window.Lampa || !Lampa.Noty) return;
-
-        var colors = {
-            success: '#2e7d32',
-            duplicate: '#ff1493',
-            error: '#b71c1c'
-        };
+    
+        try {
+            if (type === 'duplicate') {
+                Lampa.Noty.show(
+                    message,
+                    {
+                        time: 5000,
+                        type: 'warning'
+                    }
+                );
+    
+                setTimeout(function () {
+                    var nodes = document.querySelectorAll(
+                        '.noty, .noty__item, .noty__text'
+                    );
+    
+                    for (var i = nodes.length - 1; i >= 0; i--) {
+                        if (
+                            nodes[i].textContent.trim() === message
+                        ) {
+                            nodes[i].style.setProperty(
+                                'background-color',
+                                '#ff1493',
+                                'important'
+                            );
+    
+                            nodes[i].style.setProperty(
+                                'background',
+                                '#ff1493',
+                                'important'
+                            );
+    
+                            nodes[i].style.setProperty(
+                                'color',
+                                '#ffffff',
+                                'important'
+                            );
+                        }
+                    }
+                }, 50);
+    
+            } else {
+                Lampa.Noty.show(message);
+            }
+        } catch (error) {
+            console.error('[LTConnect] Notification error:', error);
+        }
+}
 
         var color = colors[type] || colors.success;
         var observer;
