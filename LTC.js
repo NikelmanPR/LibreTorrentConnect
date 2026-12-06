@@ -24,16 +24,107 @@
         titleCache = {};
     }
 
-    function notify(message) {
+    function notify(message, type) {
         if (!window.Lampa || !Lampa.Noty) return;
 
-        try {
-            Lampa.Noty.show(message);
-        } catch (error) {
-            console.error(
-                '[LTConnect] Notification error:',
-                error
+        var colors = {
+            success: '#2e7d32',
+            duplicate: '#ff1493',
+            error: '#b71c1c'
+        };
+
+        var color = colors[type] || colors.success;
+        var observer;
+        var timer;
+
+        function paintNode(node) {
+            node.style.setProperty(
+                'background', color, 'important'
             );
+
+            node.style.setProperty(
+                'background-color', color, 'important'
+            );
+
+            node.style.setProperty(
+                'background-image', 'none', 'important'
+            );
+
+            node.style.setProperty(
+                'color', '#ffffff', 'important'
+            );
+        }
+
+        function paint() {
+            var nodes = document.querySelectorAll(
+                '.noty, .noty__item, .noty__text'
+            );
+
+            var found = false;
+
+            for (var i = nodes.length - 1; i >= 0; i--) {
+                var node = nodes[i];
+
+                if (node.textContent.trim() !== message) {
+                    continue;
+                }
+
+                paintNode(node);
+
+                var parent = node.parentElement;
+
+                while (parent) {
+                    if (
+                        parent.matches(
+                            '.noty, .noty__item, .noty__text'
+                        ) &&
+                        parent.textContent.trim() === message
+                    ) {
+                        paintNode(parent);
+                    } else {
+                        break;
+                    }
+
+                    parent = parent.parentElement;
+                }
+
+                var children = node.querySelectorAll('*');
+
+                for (var j = 0; j < children.length; j++) {
+                    paintNode(children[j]);
+                }
+
+                found = true;
+            }
+
+            return found;
+        }
+
+        try {
+            if (window.MutationObserver && document.body) {
+                observer = new MutationObserver(paint);
+
+                observer.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    characterData: true
+                });
+            }
+
+            Lampa.Noty.show(message);
+
+            paint();
+
+            timer = setInterval(paint, 100);
+
+            setTimeout(function () {
+                if (observer) observer.disconnect();
+                if (timer) clearInterval(timer);
+            }, 3000);
+
+        } catch (error) {
+            if (observer) observer.disconnect();
+            if (timer) clearInterval(timer);
         }
     }
 
