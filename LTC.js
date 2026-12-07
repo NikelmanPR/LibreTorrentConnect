@@ -2,7 +2,7 @@
     'use strict';
 
     var FLAG = '__LTC_REGISTERED__';
-    var VERSION = '1.0.9';
+    var VERSION = '1.2.0';
     var EVENT_URL = 'http://127.0.0.1:17865/events';
     var COMPONENT = 'ltconnect';
     var POLL_INTERVAL = 1200;
@@ -1040,6 +1040,27 @@
                     '3. Выполните длительное нажатие на нужный торрент;<br>' +
                     '4. Выберите пункт «Скачать в мою фильмотеку»;<br>' +
                     '5. Файл будет загружен и доступен в папке, выбранной в LTConnect.'
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: COMPONENT,
+            param: {
+                name: 'ltconnect_download',
+                type: 'button'
+            },
+            field: {
+                name: '📥 Скачать LTConnect.apk',
+                description: 'Скачать приложение на GitHub Releases'
+            },
+            onChange: function () {
+                var url = 'https://github.com/NikelmanPR/LibreTorrentConnect/releases/tag/v' + VERSION;
+                try {
+                    if (window.AndroidJS && typeof window.AndroidJS.openBrowser === 'function') {
+                        if (window.AndroidJS.openBrowser(url) !== false) return;
+                    }
+                } catch (error) {}
+                window.open(url, '_blank');
             }
         });
     }
