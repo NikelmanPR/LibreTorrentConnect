@@ -1034,7 +1034,7 @@
                 description:
                     'Добавление и загрузка торрентов через LTConnect.' +
                     '<br><br>' +
-                    '<b>Инструкция:</b><br>' +
+                    '<h3>Инструкция:</h3><br>' +
                     '1. Установите LTConnect;<br>' +
                     '2. Откройте карточку → Смотреть → Торрент;<br>' +
                     '3. Выполните длительное нажатие на нужный торрент;<br>' +
@@ -1050,7 +1050,7 @@
                 type: 'button'
             },
             field: {
-                name: '📥 Скачать LTConnect.apk',
+                name: '📥 Скачать LTConnect.apk ↗',
                 description: 'Скачать приложение на GitHub Releases'
             },
             onChange: function () {
